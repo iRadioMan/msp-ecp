@@ -115,6 +115,16 @@ pub fn seed_defaults_cmd(state: State<'_, AppState>) -> AppResult<()> {
     service::dictionaries::seed_defaults(&state.db)
 }
 
+#[tauri::command]
+pub fn import_classifiers(state: State<'_, AppState>, path: String, kind: Option<String>) -> AppResult<service::dictionaries::ClassifierImportReport> {
+    service::dictionaries::import_classifiers(&state.db, std::path::Path::new(&path), kind.as_deref())
+}
+#[tauri::command]
+pub fn export_classifiers(state: State<'_, AppState>) -> AppResult<String> {
+    let p = state.db.data_dir.join("exports").join("classifiers.csv");
+    service::dictionaries::export_classifiers(&state.db, &p)
+}
+
 // ===================== citizens =====================
 
 #[tauri::command]

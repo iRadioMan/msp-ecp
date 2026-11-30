@@ -102,6 +102,8 @@ pub fn run() {
             commands::upsert_classifier,
             commands::delete_classifier,
             commands::seed_defaults_cmd,
+            commands::import_classifiers,
+            commands::export_classifiers,
             commands::list_citizens,
             commands::get_citizen,
             commands::upsert_citizen,

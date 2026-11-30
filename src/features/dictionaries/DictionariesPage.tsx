@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Tabs, Table, Button, Modal, Form, Input, Space, Popconfirm, message, Select, Switch } from "antd";
+import { Tabs, Table, Button, Modal, Form, Input, Space, Popconfirm, message, Select, Switch, Alert } from "antd";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
 import { api, errMsg } from "../../api/client";
 import type { AppInfo, Organization, Measure, Profile, Classifier } from "../../api/types";
 
@@ -176,17 +178,39 @@ function ClassifiersTab({ ro }: { ro: boolean }) {
     catch (e) { message.error(errMsg(e)); }
   };
   const del = async (code: string) => { try { await api("delete_classifier", { kind, code }); qc.invalidateQueries({ queryKey: ["classifiers", kind] }); } catch (e) { message.error(errMsg(e)); } };
+  const fillBase = async () => {
+    try { await api("seed_defaults_cmd"); message.success("Базовые справочники заполнены"); qc.invalidateQueries({ queryKey: ["classifiers", kind] }); }
+    catch (e) { message.error(errMsg(e)); }
+  };
+  const importFile = async () => {
+    const p = await open({ multiple: false, filters: [{ name: "Таблицы", extensions: ["csv", "xlsx", "xls", "ods"] }] });
+    if (typeof p !== "string") return;
+    try { const r = await api("import_classifiers", { path: p, kind }); message.success(`Импортировано: ${r.imported}, пропущено: ${r.skipped}, видов: ${r.kinds}`); qc.invalidateQueries({ queryKey: ["classifiers", kind] }); }
+    catch (e) { message.error(errMsg(e)); }
+  };
+  const exportFile = async () => {
+    try { const p = await api("export_classifiers"); message.success("Экспорт: " + p); openPath(p); }
+    catch (e) { message.error(errMsg(e)); }
+  };
   return (
     <div>
       <Space style={{ marginBottom: 12 }}>
         <span>Справочник:</span>
         <Select style={{ width: 220 }} value={kind} onChange={setKind} options={KINDS.map((k) => ({ value: k, label: k }))} />
+        <Button disabled={ro} onClick={fillBase}>Заполнить базовые</Button>
+        <Button disabled={ro} onClick={importFile}>Импорт CSV/XLSX</Button>
+        <Button onClick={exportFile}>Экспорт CSV</Button>
         <Form form={form} layout="inline" onFinish={add}>
           <Form.Item name="code" rules={[{ required: true }]}><Input placeholder="Код" style={{ width: 120 }} /></Form.Item>
           <Form.Item name="name" rules={[{ required: true }]}><Input placeholder="Наименование" style={{ width: 240 }} /></Form.Item>
           <Button type="primary" htmlType="submit" disabled={ro}>Добавить</Button>
         </Form>
       </Space>
+      <Alert
+        type="info" showIcon style={{ marginBottom: 12 }}
+        message="Базовые справочники заполнены из официального алгоритма СФР: doc_type, es_type, es_block_reason, okei (383/796/359), form (1), basis (1)."
+        description="Коды периодичности, финансирования, статусов факта, причин неоплаты и способов доставки публикуются только в ЕСНСИ. Загрузите выгрузку справочника через «Импорт CSV/XLSX»: колонки Вид;Код;Наименование (или Код;Наименование для выбранного вида)."
+      />
       <Table rowKey="code" size="small" dataSource={data} columns={[
         { title: "Код", dataIndex: "code", width: 160 },
         { title: "Наименование", dataIndex: "name" },

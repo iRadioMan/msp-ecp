@@ -353,3 +353,41 @@ fn sync_two_nodes_merge() {
     let merged = citizens::get_citizen(&b, &cb).unwrap();
     assert_eq!(merged.last_name, "Иванов-Новый", "newer name wins");
 }
+
+#[test]
+fn authoritative_classifiers_and_import() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+
+    let docs = dictionaries::list_classifiers(&db, "doc_type").unwrap();
+    let name = |c: &str| docs.iter().find(|x| x.code == c).map(|x| x.name.clone()).unwrap_or_default();
+    assert_eq!(name("5"), "Решение о прекращении");
+    assert_eq!(name("6"), "Решение о приостановлении");
+    assert_eq!(name("13"), "Решение об обнаружении ошибки");
+    assert_eq!(name("14"), "Решение о перерасчёте");
+    assert_eq!(docs.len(), 13);
+
+    assert_eq!(dictionaries::list_classifiers(&db, "es_type").unwrap().len(), 4);
+    assert_eq!(dictionaries::list_classifiers(&db, "es_block_reason").unwrap().len(), 7);
+
+    // Import a single-kind classifier file (Код;Наименование).
+    let p = tmp.path().join("period.csv");
+    std::fs::write(&p, "Код;Наименование\n01;Ежемесячно\n02;Ежеквартально\n").unwrap();
+    let rep = dictionaries::import_classifiers(&db, &p, Some("periodicity")).unwrap();
+    assert_eq!(rep.imported, 2);
+    assert_eq!(dictionaries::list_classifiers(&db, "periodicity").unwrap().len(), 2);
+
+    // Import a multi-kind file (Вид;Код;Наименование).
+    let p2 = tmp.path().join("multi.csv");
+    std::fs::write(&p2, "Вид;Код;Наименование\nform;2;Натуральная\nfinancing;5;Бюджет\n").unwrap();
+    let rep2 = dictionaries::import_classifiers(&db, &p2, None).unwrap();
+    assert_eq!(rep2.imported, 2);
+    assert_eq!(rep2.kinds, 2);
+
+    // Export round-trip.
+    let out = tmp.path().join("classifiers.csv");
+    dictionaries::export_classifiers(&db, &out).unwrap();
+    let txt = std::fs::read_to_string(&out).unwrap();
+    assert!(txt.contains("kind;code;name"));
+    assert!(txt.contains("periodicity;01;Ежемесячно"));
+}

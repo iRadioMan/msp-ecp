@@ -1,4 +1,9 @@
 use rusqlite::{params, Row};
+use std::path::Path;
+
+use serde::Serialize;
+
+use crate::import::excel::{norm_header, read_table_strings};
 
 use crate::db::{now_utc, Db};
 use crate::domain::checks;
@@ -355,43 +360,133 @@ pub fn delete_classifier(db: &Db, kind: &str, code: &str) -> AppResult<()> {
 
 /// Seed the fixed dictionaries. Central only. Uses upsert so re-running is safe
 /// and never overwrites an operator's rename to an empty value.
+
 pub fn seed_defaults(db: &Db) -> AppResult<()> {
     if !db.is_central()? {
         return Ok(()); // satellites receive dictionaries via sync
     }
+    // Точные значения: «Алгоритм формирования csv-файлов сведений о решениях»
+    // (СФР, 2026), п. 3.2, и «Методические рекомендации…», раздел 8.1.3.
     let doc_types = [
-        ("1", "Сведения об отсутствии решения"),
+        ("1", "Обновление сведений без решения"),
         ("3", "Решение о назначении"),
         ("4", "Решение об отказе"),
-        ("5", "Приостановление"),
-        ("6", "Прекращение"),
-        ("7", "Аннулирование"),
-        ("8", "Возобновление"),
-        ("9", "Восстановление"),
-        ("10", "Индексация"),
-        ("11", "Изменение"),
-        ("12", "Продление"),
-        ("13", "Дополнительные сведения"),
-        ("14", "Дополнительные сведения (2)"),
+        ("5", "Решение о прекращении"),
+        ("6", "Решение о приостановлении"),
+        ("7", "Решение об аннулировании (отмене)"),
+        ("8", "Решение о возобновлении"),
+        ("9", "Решение о восстановлении"),
+        ("10", "Решение об индексации"),
+        ("11", "Решение о внесении изменений"),
+        ("12", "Решение о продлении"),
+        ("13", "Решение об обнаружении ошибки"),
+        ("14", "Решение о перерасчёте"),
     ];
     for (code, name) in doc_types {
         upsert_classifier(db, "doc_type", code, name, code.parse().unwrap_or(0), true)?;
     }
+    // ОКЕИ — только коды, реально используемые в сведениях МСЗ(П).
     for (code, name) in [("383", "Рубль"), ("796", "Штука"), ("359", "День")] {
         upsert_classifier(db, "okei", code, name, 0, true)?;
     }
+    // Допустимые значения поля «Тип сертификата» (алгоритм, п. 3.13.4).
     for (code, name) in [
-        ("ECTP0001", "Тип ЭС 1"),
-        ("ECTP0002", "Тип ЭС 2"),
-        ("ECTP0003", "Тип ЭС 3"),
-        ("ECTP0004", "Тип ЭС 4"),
+        ("ECTP0001", "ЭС с контролем использования количества единиц и предельной стоимости единицы товара, работы, услуги"),
+        ("ECTP0002", "ЭС с контролем общей суммы средств, предоставленной на реализацию меры поддержки"),
+        ("ECTP0003", "ЭС с контролем предельной стоимости единицы товара, работы, услуги в пределах общей суммы средств, предоставленной на реализацию меры поддержки, и количества единиц товаров, работ, услуг"),
+        ("ECTP0004", "ЭС с контролем количества единиц товаров, работ, услуг в пределах общей суммы средств, предоставленной на реализацию меры поддержки"),
     ] {
         upsert_classifier(db, "es_type", code, name, 0, true)?;
     }
-    for code in ["ECBR0001", "ECBR0002", "ECBR0003", "ECBR0004", "ECBR0005", "ECBR9010", "ECBR9011"] {
-        upsert_classifier(db, "es_block_reason", code, code, 0, true)?;
+    // Допустимые значения поля «Причина блокировки ЭС» (алгоритм, п. 3.14.2).
+    for (code, name) in [
+        ("ECBR0001", "Отказ гражданина от использования назначенной меры поддержки с использованием ЭС"),
+        ("ECBR0002", "Установлен факт смерти потребителя"),
+        ("ECBR0003", "Прекращение назначенной меры поддержки по законным основаниям"),
+        ("ECBR0004", "Признание решения о назначении меры поддержки недействительным"),
+        ("ECBR0005", "Внесено ошибочное назначение меры поддержки"),
+        ("ECBR9010", "Достигнуто максимальное количество покупок с использованием ЭС"),
+        ("ECBR9011", "Достигнут минимальный предельный остаток товаров, работ, услуг по ЭС"),
+    ] {
+        upsert_classifier(db, "es_block_reason", code, name, 0, true)?;
     }
     upsert_classifier(db, "form", "1", "Денежная", 0, true)?;
     upsert_classifier(db, "basis", "1", "По заявлению", 0, true)?;
     Ok(())
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClassifierImportReport {
+    pub imported: usize,
+    pub skipped: usize,
+    pub kinds: usize,
+}
+
+/// Import a classifier table (CSV or XLSX). Accepted headers: `Код`, `Наименование`,
+/// optionally `Вид` (kind). If the kind column is absent, `default_kind` is used.
+pub fn import_classifiers(db: &Db, path: &Path, default_kind: Option<&str>) -> AppResult<ClassifierImportReport> {
+    require_central(db)?;
+    let table = read_table_strings(path)?;
+    if table.is_empty() {
+        return Err(AppError::validation("Файл пуст"));
+    }
+    let headers: Vec<String> = table[0].iter().map(|s| norm_header(s)).collect();
+    let find = |aliases: &[&str]| headers.iter().position(|h| aliases.iter().any(|a| h.contains(a)));
+    let c_kind = find(&["вид", "kind", "справочник"]);
+    let c_code = find(&["код", "code"]);
+    let c_name = find(&["наимен", "name"]);
+    let (c_code, c_name) = match (c_code, c_name) {
+        (Some(c), Some(n)) => (c, n),
+        _ => return Err(AppError::validation("Ожидаются колонки «Код» и «Наименование»")),
+    };
+    let mut report = ClassifierImportReport::default();
+    let mut kinds = std::collections::BTreeSet::new();
+    for (i, row) in table.iter().enumerate().skip(1) {
+        let code = row.get(c_code).map(|s| s.trim()).unwrap_or("");
+        let name = row.get(c_name).map(|s| s.trim()).unwrap_or("");
+        if code.is_empty() || name.is_empty() {
+            report.skipped += 1;
+            continue;
+        }
+        let kind = c_kind
+            .and_then(|k| row.get(k))
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .or(default_kind)
+            .unwrap_or("");
+        if kind.is_empty() {
+            return Err(AppError::validation(format!("Строка {}: не указан вид справочника", i + 1)));
+        }
+        upsert_classifier(db, kind, code, name, i as i64, true)?;
+        kinds.insert(kind.to_string());
+        report.imported += 1;
+    }
+    report.kinds = kinds.len();
+    Ok(report)
+}
+
+/// Export every classifier to a UTF-8 BOM CSV with `;` (Excel-friendly).
+pub fn export_classifiers(db: &Db, path: &Path) -> AppResult<String> {
+    let rows = all_classifiers(db)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    use std::io::Write;
+    let mut w = std::fs::File::create(path)?;
+    w.write_all(&[0xEF, 0xBB, 0xBF])?;
+    let mut wtr = csv::WriterBuilder::new()
+        .delimiter(b';')
+        .terminator(csv::Terminator::CRLF)
+        .from_writer(w);
+    wtr.write_record(["kind", "code", "name", "sort_order", "is_active"])?;
+    for c in rows {
+        let sort = c.sort_order.to_string();
+        let active = if c.is_active { "1" } else { "0" };
+        wtr.write_record([c.kind.as_str(), c.code.as_str(), c.name.as_str(), sort.as_str(), active])?;
+    }
+    wtr.flush()?;
+    let inner = wtr.into_inner().map_err(|e| AppError::new("E_CSV", format!("Ошибка записи CSV: {e}")))?;
+    inner.sync_all()?;
+    Ok(path.to_string_lossy().to_string())
 }
