@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Card, Descriptions, Button, Space, Input, message, Table, Typography } from "antd";
+import { Card, Descriptions, Button, Space, Input, Select, message, Table, Typography } from "antd";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, errMsg } from "../../api/client";
 import type { AppInfo } from "../../api/types";
@@ -10,7 +10,6 @@ export default function SettingsPage({ info }: { info: AppInfo }) {
   const { data = {} } = useQuery<Record<string, string>>({ queryKey: ["settings"], queryFn: () => api("get_settings") });
   const [editKey, setEditKey] = useState<string>();
   const [editVal, setEditVal] = useState("");
-  const [paths, setPaths] = useState<Record<string, string>>({});
 
   const save = async (k: string, v: string) => {
     try { await api("set_setting", { key: k, value: v }); message.success("Сохранено"); qc.invalidateQueries({ queryKey: ["settings"] }); }
@@ -19,6 +18,12 @@ export default function SettingsPage({ info }: { info: AppInfo }) {
   const backup = async () => { try { const p = await api("backup_now"); message.success("Резервная копия: " + p); } catch (e) { message.error(errMsg(e)); } };
 
   const rows = Object.entries(data).filter(([k]) => k !== "passphrase_verifier").sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => ({ key: k, value: v }));
+
+  const EDIT_OPTIONS: Record<string, { value: string; label: string }[]> = {
+    csv_separator: [{ value: ",", label: "Запятая ," }, { value: ";", label: "Точка с запятой ;" }],
+    csv_date_format: [{ value: "dd.MM.yyyy", label: "dd.MM.yyyy" }, { value: "yyyy-MM-dd", label: "yyyy-MM-dd" }],
+    allow_export_with_warnings: [{ value: "true", label: "Да" }, { value: "false", label: "Нет" }],
+  };
 
   return (
     <Space direction="vertical" style={{ width: "100%" }} size="large">
@@ -43,7 +48,12 @@ export default function SettingsPage({ info }: { info: AppInfo }) {
         <Table rowKey="key" size="small" pagination={false} dataSource={rows} columns={[
           { title: "Ключ", dataIndex: "key", width: 260 },
           { title: "Значение", dataIndex: "value", render: (_: any, r: any) => editKey === r.key
-            ? <Space><Input value={editVal} onChange={(e) => setEditVal(e.target.value)} style={{ width: 260 }} /><Button size="small" type="primary" onClick={() => { save(r.key, editVal); setEditKey(undefined); }}>OK</Button></Space>
+            ? <Space>
+                {EDIT_OPTIONS[r.key]
+                  ? <Select value={editVal} onChange={setEditVal} options={EDIT_OPTIONS[r.key]} style={{ width: 260 }} />
+                  : <Input value={editVal} onChange={(e) => setEditVal(e.target.value)} style={{ width: 260 }} />}
+                <Button size="small" type="primary" onClick={() => { save(r.key, editVal); setEditKey(undefined); }}>OK</Button>
+              </Space>
             : <Space><span>{r.value}</span><Button size="small" onClick={() => { setEditKey(r.key); setEditVal(r.value); }}>Изменить</Button></Space> },
         ]} />
       </Card>

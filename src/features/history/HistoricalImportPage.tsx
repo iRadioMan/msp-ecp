@@ -6,6 +6,7 @@ import {
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, errMsg } from "../../api/client";
+import ClassifierSelect from "../../components/ClassifierSelect";
 import type { AppInfo, Organization } from "../../api/types";
 
 interface HistBatch {
@@ -243,7 +244,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
             <Form.Item name="organizationId" label="ОНМСЗ"><Select style={{ width: 280 }} options={orgs.map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>
             <Form.Item name="decisionNumber" label="Номер решения"><Input style={{ width: 200 }} /></Form.Item>
             <Form.Item name="decisionDate" label="Дата решения"><Input style={{ width: 130 }} placeholder="ГГГГ-ММ-ДД" /></Form.Item>
-            <Form.Item name="docTypeCode" label="Тип документа"><Select style={{ width: 220 }} options={[{ value: "3", label: "3 — назначение" }, { value: "5", label: "5 — прекращение" }, { value: "6", label: "6 — приостановление" }]} /></Form.Item>
+            <Form.Item name="docTypeCode" label="Тип документа"><ClassifierSelect kind="doc_type" allowedCodes={["3", "5", "6"]} style={{ width: 240 }} /></Form.Item>
           </Space>
           <Space size="large" wrap>
             <Form.Item name="kmszCode" label="КодМСЗ (КМСЗ)"><Input style={{ width: 130 }} /></Form.Item>
@@ -255,14 +256,14 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
             <Form.Item name="localCategoryCode" label="Локальная категория"><Input style={{ width: 200 }} /></Form.Item>
           </Space>
           <Space size="large" wrap>
-            <Form.Item name="formCode" label="Форма"><Input style={{ width: 80 }} /></Form.Item>
-            <Form.Item name="periodicityCode" label="Периодичность"><Input style={{ width: 110 }} /></Form.Item>
-            <Form.Item name="financingCode" label="Финансирование"><Input style={{ width: 120 }} /></Form.Item>
-            <Form.Item name="basisCode" label="Основание"><Input style={{ width: 90 }} /></Form.Item>
-            <Form.Item name="unitCode" label="ОКЕИ"><Input style={{ width: 90 }} /></Form.Item>
+            <Form.Item name="formCode" label="Форма"><ClassifierSelect kind="form" style={{ width: 200 }} /></Form.Item>
+            <Form.Item name="periodicityCode" label="Периодичность"><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="financingCode" label="Финансирование"><ClassifierSelect kind="financing" style={{ width: 240 }} /></Form.Item>
+            <Form.Item name="basisCode" label="Основание"><ClassifierSelect kind="basis" style={{ width: 200 }} /></Form.Item>
+            <Form.Item name="unitCode" label="ОКЕИ"><ClassifierSelect kind="okei" style={{ width: 200 }} /></Form.Item>
             <Form.Item name="externalMeasureId" label="UUID меры (для ЭС)"><Input style={{ width: 280 }} /></Form.Item>
           </Space>
-          <Form.Item name="reasonCode" label="Причина прекращения/приостановления"><Input style={{ width: 300 }} /></Form.Item>
+          <Form.Item name="reasonCode" label="Причина прекращения/приостановления"><ClassifierSelect kind="reason_status" style={{ width: 300 }} /></Form.Item>
           {editRow?.docTypeCode === "3" && (
             <Form.List name="periods">
               {(fields, { add, remove }) => (
@@ -273,7 +274,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
                       <Form.Item name={[f.name, "dateFrom"]} noStyle><Input placeholder="Дата с" style={{ width: 130 }} /></Form.Item>
                       <Form.Item name={[f.name, "dateTo"]} noStyle><Input placeholder="Дата по" style={{ width: 130 }} /></Form.Item>
                       <Form.Item name={[f.name, "amount"]} noStyle><Input placeholder="Сумма" style={{ width: 100 }} /></Form.Item>
-                      <Form.Item name={[f.name, "unitCode"]} noStyle><Input placeholder="ОКЕИ" style={{ width: 80 }} /></Form.Item>
+                      <Form.Item name={[f.name, "unitCode"]} noStyle><ClassifierSelect kind="okei" style={{ width: 180 }} /></Form.Item>
                       <Form.Item name={[f.name, "monetaryEquivalent"]} noStyle><Input placeholder="Эквивалент" style={{ width: 120 }} /></Form.Item>
                       <Button size="small" danger onClick={() => remove(f.name)}>×</Button>
                     </Space>
@@ -314,7 +315,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
           <Space size="large" wrap>
             <Form.Item name="organizationId" label="ОНМСЗ"><Select style={{ width: 280 }} options={orgs.map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>
             <Form.Item name="kmszCode" label="КодМСЗ"><Input style={{ width: 120 }} /></Form.Item>
-            <Form.Item name="unitCode" label="ОКЕИ"><Input style={{ width: 90 }} /></Form.Item>
+            <Form.Item name="unitCode" label="ОКЕИ"><ClassifierSelect kind="okei" style={{ width: 200 }} /></Form.Item>
           </Space>
           <Space size="large" wrap>
             <Form.Item name="localMeasureUuid" label="КодЛМСЗ (UUID)"><Input style={{ width: 300 }} /></Form.Item>
@@ -325,10 +326,10 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
             <Form.Item name="localCategoryCode" label="Категория"><Input style={{ width: 180 }} /></Form.Item>
           </Space>
           <Space size="large" wrap>
-            <Form.Item name="formCode" label="Форма"><Input style={{ width: 80 }} /></Form.Item>
-            <Form.Item name="periodicityCode" label="Периодичность"><Input style={{ width: 110 }} /></Form.Item>
-            <Form.Item name="financingCode" label="Финансирование"><Input style={{ width: 120 }} /></Form.Item>
-            <Form.Item name="basisCode" label="Основание"><Input style={{ width: 90 }} /></Form.Item>
+            <Form.Item name="formCode" label="Форма"><ClassifierSelect kind="form" style={{ width: 200 }} /></Form.Item>
+            <Form.Item name="periodicityCode" label="Периодичность"><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="financingCode" label="Финансирование"><ClassifierSelect kind="financing" style={{ width: 240 }} /></Form.Item>
+            <Form.Item name="basisCode" label="Основание"><ClassifierSelect kind="basis" style={{ width: 200 }} /></Form.Item>
           </Space>
           <Form.Item name="numberPattern" label="Шаблон номера (если нужно перегенерировать)">
             <Input placeholder="HIST-{org_code}-{seq:6}" />

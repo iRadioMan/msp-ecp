@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Table, Button, Space, Select, Input, Modal, Form, message, Tag, Popconfirm, Checkbox, Alert, List, Tooltip } from "antd";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, errMsg } from "../../api/client";
+import ClassifierSelect from "../../components/ClassifierSelect";
 import type { AppInfo, Decision, Organization, Profile, Citizen, Issue } from "../../api/types";
 
 const STATUS_COLOR: Record<string, string> = { draft: "default", ready: "blue", exported: "orange", accepted: "green", rejected: "red" };
@@ -90,18 +91,18 @@ export default function DecisionsPage({ info }: { info: AppInfo }) {
             <CitizenSelect />
           </Form.Item>
           <Space size="large" wrap>
-            <Form.Item name="docTypeCode" label="Тип документа" rules={[{ required: true }]}><Select style={{ width: 200 }} options={DOC_TYPES.map(([v, l]) => ({ value: v, label: l }))} /></Form.Item>
-            <Form.Item name="actionTypeCode" label="Тип действия" rules={[{ required: true }]}><Input style={{ width: 100 }} /></Form.Item>
+            <Form.Item name="docTypeCode" label="Тип документа" rules={[{ required: true }]}><ClassifierSelect kind="doc_type" allowedCodes={DOC_TYPES.map(([v]) => v)} style={{ width: 240 }} /></Form.Item>
+            <Form.Item name="actionTypeCode" label="Тип действия" rules={[{ required: true }]}><ClassifierSelect kind="action_type" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="decisionNumber" label="Номер решения" rules={[{ required: true }]}><Input style={{ width: 140 }} /></Form.Item>
             <Form.Item name="decisionDate" label="Дата решения (ГГГГ-ММ-ДД)" rules={[{ required: true }]}><Input style={{ width: 150 }} /></Form.Item>
             <Form.Item name="techDatetime" label="Тех. дата-время"><Input placeholder="2026-09-01T10:00" style={{ width: 160 }} /></Form.Item>
           </Space>
           <Space size="large" wrap>
-            <Form.Item name="basisCode" label="Основание"><Input style={{ width: 100 }} /></Form.Item>
+            <Form.Item name="basisCode" label="Основание"><ClassifierSelect kind="basis" style={{ width: 200 }} /></Form.Item>
             <Form.Item name="applicationEcpNumber" label="№ заявления в ЕЦП"><Input style={{ width: 160 }} /></Form.Item>
-            <Form.Item name="formCode" label="Форма"><Input style={{ width: 80 }} /></Form.Item>
-            <Form.Item name="periodicityCode" label="Периодичность"><Input style={{ width: 110 }} /></Form.Item>
-            <Form.Item name="financingCode" label="Финансирование"><Input style={{ width: 110 }} /></Form.Item>
+            <Form.Item name="formCode" label="Форма"><ClassifierSelect kind="form" style={{ width: 200 }} /></Form.Item>
+            <Form.Item name="periodicityCode" label="Периодичность"><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="financingCode" label="Финансирование"><ClassifierSelect kind="financing" style={{ width: 240 }} /></Form.Item>
             <Form.Item name="externalMeasureId" label="ИД меры (пусто = сгенерировать)"><Input style={{ width: 220 }} /></Form.Item>
             <Form.Item name="historical" label="Исторические данные" valuePropName="checked"><Checkbox /></Form.Item>
           </Space>
@@ -114,7 +115,7 @@ export default function DecisionsPage({ info }: { info: AppInfo }) {
                     <Form.Item name={[f.name, "dateFrom"]} rules={[{ required: true }]} noStyle><Input placeholder="Дата с ГГГГ-ММ-ДД" style={{ width: 150 }} /></Form.Item>
                     <Form.Item name={[f.name, "dateTo"]} noStyle><Input placeholder="Дата по" style={{ width: 130 }} /></Form.Item>
                     <Form.Item name={[f.name, "amount"]} noStyle><Input placeholder="Сумма" style={{ width: 90 }} /></Form.Item>
-                    <Form.Item name={[f.name, "unitCode"]} noStyle><Input placeholder="ОКЕИ" style={{ width: 80 }} /></Form.Item>
+                    <Form.Item name={[f.name, "unitCode"]} noStyle><ClassifierSelect kind="okei" style={{ width: 180 }} /></Form.Item>
                     <Form.Item name={[f.name, "monetaryEquivalent"]} noStyle><Input placeholder="Ден. эквивалент" style={{ width: 140 }} /></Form.Item>
                     <Button size="small" danger onClick={() => remove(f.name)}>×</Button>
                   </Space>

@@ -4,6 +4,7 @@ import { Tabs, Table, Button, Modal, Form, Input, Space, Popconfirm, message, Se
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { api, errMsg } from "../../api/client";
+import ClassifierSelect from "../../components/ClassifierSelect";
 import type { AppInfo, Organization, Measure, Profile, Classifier } from "../../api/types";
 
 const readOnly = (info: AppInfo) => info.nodeRole !== "central";
@@ -55,7 +56,7 @@ function OrganizationsTab({ ro }: { ro: boolean }) {
           <Form.Item name="name" label="Наименование" rules={[{ required: true }]}><Input /></Form.Item>
           <Space size="large">
             <Form.Item name="providerId" label="ПоставщикИнформации" rules={[{ required: true }]}><Input /></Form.Item>
-            <Form.Item name="regionCode" label="Код региона" rules={[{ required: true }]}><Input /></Form.Item>
+            <Form.Item name="regionCode" label="Код региона" rules={[{ required: true }]}><ClassifierSelect kind="region" style={{ width: 200 }} /></Form.Item>
           </Space>
           <Form.Item name="ecpOnmszId" label="ИдентификаторОНМСЗ в ЕЦП"><Input /></Form.Item>
           <Space size="large">
@@ -63,7 +64,7 @@ function OrganizationsTab({ ro }: { ro: boolean }) {
             <Form.Item name="kpp" label="КПП"><Input /></Form.Item>
             <Form.Item name="ogrn" label="ОГРН"><Input /></Form.Item>
           </Space>
-          <Form.Item name="oktmo" label="ОКТМО"><Input /></Form.Item>
+          <Form.Item name="oktmo" label="ОКТМО"><ClassifierSelect kind="oktmo" style={{ width: 220 }} /></Form.Item>
           <Form.Item name="address" label="Адрес"><Input /></Form.Item>
           <Form.Item name="isActive" label="Активен" valuePropName="checked"><Switch /></Form.Item>
         </Form>
@@ -98,13 +99,13 @@ function MeasuresTab({ ro }: { ro: boolean }) {
           <Space size="large"><Form.Item name="code" label="КодМСЗ" rules={[{ required: true }]}><Input /></Form.Item></Space>
           <Form.Item name="name" label="Наименование" rules={[{ required: true }]}><Input /></Form.Item>
           <Space size="large">
-            <Form.Item name="defaultFormCode" label="Форма"><Input /></Form.Item>
-            <Form.Item name="defaultPeriodicityCode" label="Периодичность"><Input /></Form.Item>
-            <Form.Item name="defaultFinancingCode" label="Финансирование"><Input /></Form.Item>
+            <Form.Item name="defaultFormCode" label="Форма"><ClassifierSelect kind="form" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="defaultPeriodicityCode" label="Периодичность"><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="defaultFinancingCode" label="Финансирование"><ClassifierSelect kind="financing" style={{ width: 220 }} /></Form.Item>
           </Space>
           <Space size="large">
-            <Form.Item name="defaultBasisCode" label="Основание"><Input /></Form.Item>
-            <Form.Item name="defaultUnitCode" label="ОКЕИ"><Input /></Form.Item>
+            <Form.Item name="defaultBasisCode" label="Основание"><ClassifierSelect kind="basis" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="defaultUnitCode" label="ОКЕИ"><ClassifierSelect kind="okei" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="defaultAmount" label="Сумма"><Input /></Form.Item>
           </Space>
         </Form>
@@ -149,15 +150,15 @@ function ProfilesTab({ ro }: { ro: boolean }) {
             <Form.Item name="localCategoryCode" label="Категория" rules={[{ required: true }]}><Input style={{ width: 200 }} /></Form.Item>
           </Space>
           <Space size="large">
-            <Form.Item name="formCode" label="Форма" rules={[{ required: true }]}><Input style={{ width: 80 }} /></Form.Item>
-            <Form.Item name="periodicityCode" label="Периодичность" rules={[{ required: true }]}><Input style={{ width: 110 }} /></Form.Item>
-            <Form.Item name="financingCode" label="Финансирование" rules={[{ required: true }]}><Input style={{ width: 110 }} /></Form.Item>
-            <Form.Item name="basisCode" label="Основание" rules={[{ required: true }]}><Input style={{ width: 90 }} /></Form.Item>
-            <Form.Item name="unitCode" label="ОКЕИ" rules={[{ required: true }]}><Input style={{ width: 90 }} /></Form.Item>
+            <Form.Item name="formCode" label="Форма" rules={[{ required: true }]}><ClassifierSelect kind="form" style={{ width: 200 }} /></Form.Item>
+            <Form.Item name="periodicityCode" label="Периодичность" rules={[{ required: true }]}><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
+            <Form.Item name="financingCode" label="Финансирование" rules={[{ required: true }]}><ClassifierSelect kind="financing" style={{ width: 240 }} /></Form.Item>
+            <Form.Item name="basisCode" label="Основание" rules={[{ required: true }]}><ClassifierSelect kind="basis" style={{ width: 200 }} /></Form.Item>
+            <Form.Item name="unitCode" label="ОКЕИ" rules={[{ required: true }]}><ClassifierSelect kind="okei" style={{ width: 200 }} /></Form.Item>
           </Space>
           <Space size="large">
             <Form.Item name="defaultAmount" label="Сумма по умолчанию"><Input style={{ width: 120 }} /></Form.Item>
-            <Form.Item name="defaultStatusFactCode" label="Статус факта"><Input style={{ width: 120 }} /></Form.Item>
+            <Form.Item name="defaultStatusFactCode" label="Статус факта"><ClassifierSelect kind="status_fact" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="factDateRule" label="Правило даты факта"><Select style={{ width: 160 }} options={[{ value: "first_day", label: "Первое число" }, { value: "last_day", label: "Последнее число" }, { value: "manual", label: "Вручную" }]} /></Form.Item>
           </Space>
         </Form>
