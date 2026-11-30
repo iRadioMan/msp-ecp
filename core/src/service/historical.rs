@@ -286,6 +286,13 @@ fn find_fio_col(headers: &[String]) -> Option<usize> {
     })
 }
 
+fn find_col_excl(headers: &[String], needle: &str, exclude: &[&str]) -> Option<usize> {
+    headers.iter().position(|h| {
+        let nh = norm_header(h);
+        nh.contains(needle) && !exclude.iter().any(|e| nh.contains(e))
+    })
+}
+
 fn find_col(headers: &[String], aliases: &[&str]) -> Option<usize> {
     for (i, h) in headers.iter().enumerate() {
         let nh = norm_header(h);
@@ -311,7 +318,11 @@ fn num_cell(row: &[String], idx: Option<usize>) -> Option<String> {
 }
 
 fn split_fio(raw: &str) -> (Option<String>, Option<String>, Option<String>) {
-    let parts: Vec<&str> = raw.split_whitespace().collect();
+    let parts: Vec<&str> = raw
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .map(|s| s.trim().trim_matches(|c| matches!(c, '"' | '\'' | '«' | '»')))
+        .filter(|s| !s.is_empty())
+        .collect();
     match parts.len() {
         0 => (None, None, None),
         1 => (Some(parts[0].to_string()), None, None),
@@ -343,6 +354,12 @@ fn parse_source(path: &Path, kind: &str) -> AppResult<Vec<SourceRow>> {
     let is_stats = kind == "stats";
     let c_snils = find_col(headers, &["снилсполучателямсз", "снилс"]);
     let c_fio = find_col(headers, &["фиополучателямсз", "фиополучателя"]).or_else(|| find_fio_col(headers));
+    let c_last = find_col(headers, &["фамилияполучателя"])
+        .or_else(|| find_col_excl(headers, "фамилия", &["лица", "основан", "заявител"]));
+    let c_first = find_col(headers, &["имяполучателя"])
+        .or_else(|| find_col_excl(headers, "имя", &["лица", "основан", "наимен", "заявител"]));
+    let c_middle = find_col(headers, &["отчествополучателя", "отчество"])
+        .or_else(|| find_col_excl(headers, "отчество", &["лица", "основан", "заявител"]));
     let c_lmsz_code = find_col(headers, &["кодлмсз"]);
     let c_lmsz_name = find_col(headers, &["наименованиелмсз"]);
     let c_amount = if is_stats { find_col(headers, &["размерназначения"]) } else { find_col(headers, &["сумма"]) };
@@ -368,10 +385,17 @@ fn parse_source(path: &Path, kind: &str) -> AppResult<Vec<SourceRow>> {
     for row in table.iter().skip(1) {
         let snils = cell(row, c_snils).map(|s| s.chars().filter(|c| c.is_ascii_digit()).collect::<String>());
         if snils.as_deref().map(|s| s.is_empty()).unwrap_or(true) { continue; }
+        let fio = cell(row, c_fio).or_else(|| {
+            let l = cell(row, c_last);
+            let f = cell(row, c_first);
+            let m = cell(row, c_middle);
+            let parts: Vec<String> = [l, f, m].into_iter().flatten().collect();
+            if parts.is_empty() { None } else { Some(parts.join(" ")) }
+        });
         out.push(SourceRow {
             source: kind.to_string(),
             snils,
-            fio: cell(row, c_fio),
+            fio,
             lmsz_code: cell(row, c_lmsz_code),
             lmsz_name: cell(row, c_lmsz_name),
             amount: num_cell(row, c_amount),
@@ -581,6 +605,14 @@ fn fill_period_units(row: &mut HistRow) {
 }
 
 fn recalc(row: &mut HistRow) {
+    if blank(&row.last_name) || blank(&row.first_name) {
+        if let Some(raw) = row.fio_raw.as_deref().filter(|s| !s.trim().is_empty()) {
+            let (l, f, m) = split_fio(raw);
+            if blank(&row.last_name) { row.last_name = l; }
+            if blank(&row.first_name) { row.first_name = f; }
+            if blank(&row.middle_name) { row.middle_name = m; }
+        }
+    }
     let mut missing: Vec<String> = Vec::new();
     if row.snils.as_deref().map(|s| !checks::snils_valid(s)).unwrap_or(true) { missing.push("СНИЛС получателя".into()); }
     if blank(&row.last_name) || blank(&row.first_name) { missing.push("ФИО получателя".into()); }

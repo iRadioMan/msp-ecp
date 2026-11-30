@@ -698,11 +698,21 @@ fn historical_fio_generic_header_and_batch_delete() {
     // Header uses just "ФИО" as the 3rd column; the stats file is imported via
     // the "facts" button, so kind detection and the FIO fallback must work.
     let stats = tmp.path().join("stats-fio.csv");
-    std::fs::write(&stats, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО;СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент\np;f;Иванова Ирина Олеговна;11223344595;2201542200072;01.09.2026;01.09.2026;31.05.2027;1;1530\n").unwrap();
+    std::fs::write(&stats, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО;СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент\np;f;«Иванова, Ирина, Олеговна»;11223344595;2201542200072;01.09.2026;01.09.2026;31.05.2027;1;1530\n").unwrap();
     let r = historical::import_file(&db, &b.id, "facts", &stats).unwrap();
     assert_eq!(r.kind, "stats");
     assert_eq!(r.imported, 1);
     assert_eq!(r.with_fio, 1, "FIO column must be detected even when named just «ФИО»");
+
+    // Without running enrich, a plain row update must fill FIO from fio_raw.
+    let raw = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap();
+    assert!(raw[0].last_name.is_none());
+    let upd = historical::update_row(&db, &historical::HistRowEdit {
+        id: raw[0].id.clone(), birth_date: Some("2015-06-05".into()), ..Default::default()
+    }).unwrap();
+    assert_eq!(upd.last_name.as_deref(), Some("Иванова"));
+    assert_eq!(upd.first_name.as_deref(), Some("Ирина"));
+    assert_eq!(upd.middle_name.as_deref(), Some("Олеговна"));
 
     let sum = historical::enrich(&db, &b.id, &historical::HistEnrichOptions {
         group: true, generate_numbers: true, include_terminations: false, number_pattern: None,
@@ -726,4 +736,24 @@ fn historical_fio_generic_header_and_batch_delete() {
     assert_eq!(hist_batches, 0);
     assert_eq!(dcount, 0);
     assert_eq!(fcount, 0);
+}
+
+#[test]
+fn historical_fio_from_separate_columns() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let b = historical::create_batch(&db).unwrap();
+    let stats = tmp.path().join("stats-separate-names.csv");
+    // ФИО разбито на три колонки; импортируем как "stats".
+    std::fs::write(&stats, "Внешний UUID пакета;Внешний UUID факта назначения;Фамилия;Имя;Отчество;СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент\np;f;Иванова;Ирина;Олеговна;11223344595;2201542200072;01.09.2026;01.09.2026;31.05.2027;1;1530\n").unwrap();
+    let r = historical::import_file(&db, &b.id, "stats", &stats).unwrap();
+    assert_eq!(r.with_fio, 1);
+    let sum = historical::enrich(&db, &b.id, &historical::HistEnrichOptions {
+        group: true, generate_numbers: true, include_terminations: false, number_pattern: None,
+    }).unwrap();
+    assert_eq!(sum.with_fio, 1);
+    let row = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap().remove(0);
+    assert_eq!(row.last_name.as_deref(), Some("Иванова"));
+    assert_eq!(row.first_name.as_deref(), Some("Ирина"));
+    assert_eq!(row.middle_name.as_deref(), Some("Олеговна"));
 }

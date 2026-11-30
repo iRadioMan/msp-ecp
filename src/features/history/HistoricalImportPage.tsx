@@ -35,7 +35,13 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
   const [batchId, setBatchId] = useState<string>();
   const batch = batches.find((b) => b.id === batchId);
   useEffect(() => {
-    if (!batchId && batches.length > 0) setBatchId(batches[0].id);
+    if (batches.length === 0) {
+      if (batchId) setBatchId(undefined);
+      return;
+    }
+    if (!batchId || !batches.some((b) => b.id === batchId)) {
+      setBatchId(batches[0].id);
+    }
   }, [batches, batchId]);
 
   const [filter, setFilter] = useState<string>("all");
@@ -53,10 +59,14 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
     if (!batchId) return;
     try {
       await api("hist_delete_batch", { batchId });
-      setBatchId(undefined);
+      // Fetch the fresh list explicitly: the effect must not re-select the
+      // deleted batch from a stale cache.
+      const fresh = await api<HistBatch[]>("hist_batches");
+      qc.setQueryData(["hist_batches"], fresh);
+      qc.removeQueries({ queryKey: ["hist_rows"] });
       setExportResult(null);
+      setBatchId(fresh.length > 0 ? fresh[0].id : undefined);
       message.success("Пакет удалён (CSV-файлы на диске остались)");
-      qc.invalidateQueries({ queryKey: ["hist_batches"] });
     } catch (e) { message.error(errMsg(e)); }
   };
   const createBatch = async () => {
