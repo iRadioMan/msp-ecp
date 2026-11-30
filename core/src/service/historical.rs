@@ -163,7 +163,7 @@ pub struct HistBulkFill {
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct HistImportSummary { pub batch_id: String, pub kind: String, pub imported: usize, pub skipped: usize }
+pub struct HistImportSummary { pub batch_id: String, pub kind: String, pub imported: usize, pub skipped: usize, pub with_fio: usize }
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -171,6 +171,7 @@ pub struct HistEnrichSummary {
     pub batch_id: String,
     pub rows: usize,
     pub filtered: usize,
+    pub with_fio: usize,
     pub assignments: usize,
     pub terminations: usize,
     pub ready: usize,
@@ -230,6 +231,22 @@ pub fn get_batch(db: &Db, id: &str) -> AppResult<HistBatch> {
     ).map_err(|_| AppError::not_found("пакет исторического импорта"))
 }
 
+pub fn delete_batch(db: &Db, batch_id: &str) -> AppResult<()> {
+    require_central(db)?;
+    let mut conn = db.pool.get()?;
+    let tx = conn.transaction()?;
+    let exists: i64 = tx.query_row("SELECT count(*) FROM hist_batches WHERE id=?1", [batch_id], |r| r.get(0))?;
+    if exists == 0 {
+        return Err(AppError::not_found("пакет исторического импорта"));
+    }
+    tx.execute("DELETE FROM hist_exports WHERE batch_id=?1", [batch_id])?;
+    tx.execute("DELETE FROM hist_rows WHERE batch_id=?1", [batch_id])?;
+    tx.execute("DELETE FROM hist_registry WHERE batch_id=?1", [batch_id])?;
+    tx.execute("DELETE FROM hist_batches WHERE id=?1", [batch_id])?;
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn list_batches(db: &Db) -> AppResult<Vec<HistBatch>> {
     let conn = db.pool.get()?;
     let mut stmt = conn.prepare("SELECT id FROM hist_batches ORDER BY created_at DESC")?;
@@ -260,6 +277,13 @@ struct SourceRow {
     related_snils: Option<String>,
     fact_uuid: Option<String>,
     package_uuid: Option<String>,
+}
+
+fn find_fio_col(headers: &[String]) -> Option<usize> {
+    headers.iter().position(|h| {
+        let nh = norm_header(h);
+        nh.contains("фио") && !nh.contains("лица") && !nh.contains("основан")
+    })
 }
 
 fn find_col(headers: &[String], aliases: &[&str]) -> Option<usize> {
@@ -318,7 +342,7 @@ fn parse_source(path: &Path, kind: &str) -> AppResult<Vec<SourceRow>> {
 
     let is_stats = kind == "stats";
     let c_snils = find_col(headers, &["снилсполучателямсз", "снилс"]);
-    let c_fio = find_col(headers, &["фиополучателямсз", "фиополучателя"]);
+    let c_fio = find_col(headers, &["фиополучателямсз", "фиополучателя"]).or_else(|| find_fio_col(headers));
     let c_lmsz_code = find_col(headers, &["кодлмсз"]);
     let c_lmsz_name = find_col(headers, &["наименованиелмсз"]);
     let c_amount = if is_stats { find_col(headers, &["размерназначения"]) } else { find_col(headers, &["сумма"]) };
@@ -403,7 +427,7 @@ fn import_registry(db: &Db, batch_id: &str, path: &Path) -> AppResult<HistImport
     }
     conn.execute("UPDATE hist_batches SET registry_file=?2 WHERE id=?1", params![batch_id, path.to_string_lossy().to_string()])?;
     let _ = now;
-    Ok(HistImportSummary { batch_id: batch_id.to_string(), kind: "registry".into(), imported, skipped })
+    Ok(HistImportSummary { batch_id: batch_id.to_string(), kind: "registry".into(), imported, skipped, with_fio: 0 })
 }
 
 fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<HistImportSummary> {
@@ -413,11 +437,13 @@ fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<Hi
     conn.execute("DELETE FROM hist_rows WHERE batch_id=?1 AND source=?2", params![batch_id, kind])?;
     let mut imported = 0usize;
     let mut skipped = 0usize;
+    let mut with_fio = 0usize;
     for row in rows {
         if row.from.as_deref().map(|d| d < HIST_START).unwrap_or(true) {
             skipped += 1;
             continue;
         }
+        if row.fio.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false) { with_fio += 1; }
         let id = new_id().to_string();
         let mut periods = Vec::new();
         if let Some(from) = row.from.clone() {
@@ -450,7 +476,7 @@ fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<Hi
     }
     let col = if kind == "facts" { "facts_file" } else { "stats_file" };
     conn.execute(&format!("UPDATE hist_batches SET {col}=?2 WHERE id=?1"), params![batch_id, path.to_string_lossy().to_string()])?;
-    Ok(HistImportSummary { batch_id: batch_id.to_string(), kind: kind.to_string(), imported, skipped })
+    Ok(HistImportSummary { batch_id: batch_id.to_string(), kind: kind.to_string(), imported, skipped, with_fio })
 }
 
 fn detect_kind(path: &Path) -> AppResult<&'static str> {
@@ -459,7 +485,12 @@ fn detect_kind(path: &Path) -> AppResult<&'static str> {
     let hs: Vec<String> = table[0].iter().map(|h| norm_header(h)).collect();
     let has = |a: &str| hs.iter().any(|h| h.contains(a));
     if has("идентификаторлмсз") || (has("кодлмсз") && !has("снилс")) { return Ok("registry"); }
-    if has("фиополучателя") || has("размерназначения") || has("внешнийuuidфактаназначения") || has("суммаэквивалент") {
+    let is_facts = has("формапредставления")
+        || has("кодмерыпокмсз")
+        || (has("кодонмсз") && has("наименованиелмсз"));
+    if is_facts { return Ok("facts"); }
+    let recipient_fio = hs.iter().any(|h| h.contains("фио") && !h.contains("лица") && !h.contains("основан"));
+    if recipient_fio || has("фиополучателя") || has("размерназначения") || has("внешнийuuidфактаназначения") || has("суммаэквивалент") {
         return Ok("stats");
     }
     Ok("facts")
@@ -1201,10 +1232,12 @@ pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<Hi
 
     let ready = out.iter().filter(|r| r.status == "ready").count();
     let needs = out.len() - ready;
+    let with_fio = out.iter().filter(|r| opt(&r.last_name).is_some()).count();
     Ok(HistEnrichSummary {
         batch_id: batch_id.to_string(),
         rows: out.len(),
         filtered,
+        with_fio,
         assignments: out.len() - terminations,
         terminations,
         ready,

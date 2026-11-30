@@ -688,3 +688,42 @@ fn historical_merges_sources_dedupes_and_filters_pre_2023() {
     assert!(text.contains("Иванова"), "ФИО in exported CSV");
     assert!(text.contains("2201542200072"), "LMSZ code in exported CSV");
 }
+
+#[test]
+fn historical_fio_generic_header_and_batch_delete() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let b = historical::create_batch(&db).unwrap();
+
+    // Header uses just "ФИО" as the 3rd column; the stats file is imported via
+    // the "facts" button, so kind detection and the FIO fallback must work.
+    let stats = tmp.path().join("stats-fio.csv");
+    std::fs::write(&stats, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО;СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент\np;f;Иванова Ирина Олеговна;11223344595;2201542200072;01.09.2026;01.09.2026;31.05.2027;1;1530\n").unwrap();
+    let r = historical::import_file(&db, &b.id, "facts", &stats).unwrap();
+    assert_eq!(r.kind, "stats");
+    assert_eq!(r.imported, 1);
+    assert_eq!(r.with_fio, 1, "FIO column must be detected even when named just «ФИО»");
+
+    let sum = historical::enrich(&db, &b.id, &historical::HistEnrichOptions {
+        group: true, generate_numbers: true, include_terminations: false, number_pattern: None,
+    }).unwrap();
+    assert_eq!(sum.rows, 1);
+    assert_eq!(sum.with_fio, 1);
+    let rows = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap();
+    assert_eq!(rows[0].last_name.as_deref(), Some("Иванова"));
+    assert_eq!(rows[0].first_name.as_deref(), Some("Ирина"));
+    assert_eq!(rows[0].middle_name.as_deref(), Some("Олеговна"));
+
+    // Deleting the package removes only hist_* data.
+    historical::delete_batch(&db, &b.id).unwrap();
+    assert!(historical::list_batches(&db).unwrap().is_empty());
+    let conn = db.pool.get().unwrap();
+    let hist: i64 = conn.query_row("SELECT count(*) FROM hist_rows", [], |r| r.get(0)).unwrap();
+    let hist_batches: i64 = conn.query_row("SELECT count(*) FROM hist_batches", [], |r| r.get(0)).unwrap();
+    let dcount: i64 = conn.query_row("SELECT count(*) FROM decisions", [], |r| r.get(0)).unwrap();
+    let fcount: i64 = conn.query_row("SELECT count(*) FROM facts", [], |r| r.get(0)).unwrap();
+    assert_eq!(hist, 0);
+    assert_eq!(hist_batches, 0);
+    assert_eq!(dcount, 0);
+    assert_eq!(fcount, 0);
+}

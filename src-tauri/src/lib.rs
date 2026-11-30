@@ -150,6 +150,7 @@ pub fn run() {
             commands::sync_apply,
             commands::hist_create_batch,
             commands::hist_batches,
+            commands::hist_delete_batch,
             commands::hist_import_file,
             commands::hist_enrich,
             commands::hist_rows,

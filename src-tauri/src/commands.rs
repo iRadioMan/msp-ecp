@@ -327,6 +327,10 @@ pub fn hist_batches(state: State<'_, AppState>) -> AppResult<Vec<service::histor
     service::historical::list_batches(&state.db)
 }
 #[tauri::command]
+pub fn hist_delete_batch(state: State<'_, AppState>, batch_id: String) -> AppResult<()> {
+    service::historical::delete_batch(&state.db, &batch_id)
+}
+#[tauri::command]
 pub fn hist_import_file(state: State<'_, AppState>, batch_id: String, kind: String, path: String) -> AppResult<service::historical::HistImportSummary> {
     service::historical::import_file(&state.db, &batch_id, &kind, std::path::Path::new(&path))
 }

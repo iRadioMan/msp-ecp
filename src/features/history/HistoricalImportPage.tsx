@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, message,
+  Alert, Button, Form, Input, Modal, Select, Space, Switch, Table, Tag, Popconfirm, message,
 } from "antd";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -49,6 +49,16 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
     qc.invalidateQueries({ queryKey: ["hist_batches"] });
     qc.invalidateQueries({ queryKey: ["hist_rows", batchId] });
   };
+  const deleteBatch = async () => {
+    if (!batchId) return;
+    try {
+      await api("hist_delete_batch", { batchId });
+      setBatchId(undefined);
+      setExportResult(null);
+      message.success("Пакет удалён (CSV-файлы на диске остались)");
+      qc.invalidateQueries({ queryKey: ["hist_batches"] });
+    } catch (e) { message.error(errMsg(e)); }
+  };
   const createBatch = async () => {
     try { const b = await api<HistBatch>("hist_create_batch"); setBatchId(b.id); refresh(); }
     catch (e) { message.error(errMsg(e)); }
@@ -59,7 +69,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
     if (typeof p !== "string") return;
     try {
       const r = await api<any>("hist_import_file", { batchId, kind, path: p });
-      message.success(`Импортировано: ${r.imported}, пропущено: ${r.skipped}`);
+      message.success(`Импортировано: ${r.imported}, пропущено: ${r.skipped}, с ФИО: ${r.withFio ?? 0}`);
       refresh();
     } catch (e) { message.error(errMsg(e)); }
   };
@@ -70,7 +80,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
         batchId,
         options: { group: true, generateNumbers: true, includeTerminations: true, numberPattern: null },
       });
-      message.success(`Строк: ${r.rows}, отфильтровано до 2023: ${r.filtered ?? 0}, назначений: ${r.assignments}, прекращений: ${r.terminations}; готово: ${r.ready}, требуют данных: ${r.needsData}`);
+      message.success(`Строк: ${r.rows}, отфильтровано до 2023: ${r.filtered ?? 0}, с ФИО: ${r.withFio ?? 0}; назначений: ${r.assignments}, прекращений: ${r.terminations}; готово: ${r.ready}, требуют данных: ${r.needsData}`);
       if (r.messages?.length) message.warning(r.messages.slice(0, 5).join("; "));
       refresh();
     } catch (e) { message.error(errMsg(e)); }
@@ -155,6 +165,9 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
         <Button type="primary" disabled={!central || !batchId} onClick={enrich}>Автогенерация</Button>
         <Button disabled={!central || !batchId} onClick={() => { bulkForm.resetFields(); setBulkOpen(true); }}>Массово заполнить</Button>
         <Button type="primary" disabled={!central || !batchId} danger onClick={exportHist}>Экспорт исторических решений</Button>
+        <Popconfirm title="Удалить пакет и все его строки? CSV-файлы на диске останутся." onConfirm={deleteBatch} disabled={!central || !batchId}>
+          <Button danger disabled={!central || !batchId}>Удалить пакет</Button>
+        </Popconfirm>
       </Space>
 
       {batch && (
