@@ -39,7 +39,7 @@ function OrganizationsTab({ ro }: { ro: boolean }) {
   const del = async (id: string) => { try { await api("delete_organization", { id }); qc.invalidateQueries({ queryKey: ["orgs"] }); } catch (e) { message.error(errMsg(e)); } };
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}><Button type="primary" disabled={ro} onClick={() => openModal()}>Добавить ОНМСЗ</Button></Space>
+      <Space style={{ marginBottom: 12 }} wrap><Button type="primary" disabled={ro} onClick={() => openModal()}>Добавить ОНМСЗ</Button></Space>
       <Table rowKey="id" size="small" dataSource={data} columns={[
         { title: "Наименование", dataIndex: "name" },
         { title: "Поставщик", dataIndex: "providerId", width: 100 },
@@ -51,15 +51,15 @@ function OrganizationsTab({ ro }: { ro: boolean }) {
             <Popconfirm title="Удалить?" onConfirm={() => del(r.id)}><Button size="small" danger disabled={ro}>Удалить</Button></Popconfirm></Space>
         ) },
       ]} />
-      <Modal open={open} title={editing ? "ОНМСЗ" : "Новый ОНМСЗ"} onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
+      <Modal width={760} open={open} title={editing ? "ОНМСЗ" : "Новый ОНМСЗ"} onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
         <Form form={form} layout="vertical">
           <Form.Item name="name" label="Наименование" rules={[{ required: true }]}><Input /></Form.Item>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="providerId" label="ПоставщикИнформации" rules={[{ required: true }]}><Input /></Form.Item>
             <Form.Item name="regionCode" label="Код региона" rules={[{ required: true }]}><ClassifierSelect kind="region" style={{ width: 200 }} /></Form.Item>
           </Space>
           <Form.Item name="ecpOnmszId" label="ИдентификаторОНМСЗ в ЕЦП"><Input /></Form.Item>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="inn" label="ИНН"><Input /></Form.Item>
             <Form.Item name="kpp" label="КПП"><Input /></Form.Item>
             <Form.Item name="ogrn" label="ОГРН"><Input /></Form.Item>
@@ -94,16 +94,16 @@ function MeasuresTab({ ro }: { ro: boolean }) {
         { title: "ОКЕИ", dataIndex: "defaultUnitCode", width: 90 },
         { title: "Действия", width: 160, render: (_: any, r: Measure) => (<Space><Button size="small" disabled={ro} onClick={() => openModal(r)}>Изменить</Button><Popconfirm title="Удалить?" onConfirm={() => del(r.id)}><Button size="small" danger disabled={ro}>Удалить</Button></Popconfirm></Space>) },
       ]} />
-      <Modal open={open} title="Типовая мера" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
+      <Modal width={760} open={open} title="Типовая мера" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
         <Form form={form} layout="vertical">
-          <Space size="large"><Form.Item name="code" label="КодМСЗ" rules={[{ required: true }]}><Input /></Form.Item></Space>
+          <Space size="large" wrap><Form.Item name="code" label="КодМСЗ" rules={[{ required: true }]}><Input /></Form.Item></Space>
           <Form.Item name="name" label="Наименование" rules={[{ required: true }]}><Input /></Form.Item>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="defaultFormCode" label="Форма"><ClassifierSelect kind="form" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="defaultPeriodicityCode" label="Периодичность"><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="defaultFinancingCode" label="Финансирование"><ClassifierSelect kind="financing" style={{ width: 220 }} /></Form.Item>
           </Space>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="defaultBasisCode" label="Основание"><ClassifierSelect kind="basis" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="defaultUnitCode" label="ОКЕИ"><ClassifierSelect kind="okei" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="defaultAmount" label="Сумма"><Input /></Form.Item>
@@ -134,29 +134,29 @@ function ProfilesTab({ ro }: { ro: boolean }) {
         { title: "Категория", dataIndex: "localCategoryCode", width: 180 },
         { title: "Действия", width: 160, render: (_: any, r: Profile) => (<Space><Button size="small" disabled={ro} onClick={() => openModal(r)}>Изменить</Button><Popconfirm title="Удалить?" onConfirm={() => del(r.id)}><Button size="small" danger disabled={ro}>Удалить</Button></Popconfirm></Space>) },
       ]} />
-      <Modal width={720} open={open} title="Локальный профиль" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
+      <Modal width={840} open={open} title="Локальный профиль" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
         <Form form={form} layout="vertical">
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="organizationId" label="ОНМСЗ" rules={[{ required: true }]}><Select style={{ width: 260 }} options={orgs.map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>
             <Form.Item name="measureId" label="Типовая мера" rules={[{ required: true }]}><Select style={{ width: 260 }} options={measures.map((m) => ({ value: m.id, label: `${m.code} ${m.name}` }))} /></Form.Item>
           </Space>
           <Form.Item name="name" label="Название" rules={[{ required: true }]}><Input /></Form.Item>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="localMeasureUuid" label="КодЛМСЗ (GUID)" rules={[{ required: true }]}><Input style={{ width: 300 }} /></Form.Item>
             <Form.Item name="localMeasureCode" label="ЛМСЗ" rules={[{ required: true }]}><Input style={{ width: 180 }} /></Form.Item>
           </Space>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="localCategoryUuid" label="КодЛокальнойКатегории (GUID)" rules={[{ required: true }]}><Input style={{ width: 300 }} /></Form.Item>
             <Form.Item name="localCategoryCode" label="Категория" rules={[{ required: true }]}><Input style={{ width: 200 }} /></Form.Item>
           </Space>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="formCode" label="Форма" rules={[{ required: true }]}><ClassifierSelect kind="form" style={{ width: 200 }} /></Form.Item>
             <Form.Item name="periodicityCode" label="Периодичность" rules={[{ required: true }]}><ClassifierSelect kind="periodicity" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="financingCode" label="Финансирование" rules={[{ required: true }]}><ClassifierSelect kind="financing" style={{ width: 240 }} /></Form.Item>
             <Form.Item name="basisCode" label="Основание" rules={[{ required: true }]}><ClassifierSelect kind="basis" style={{ width: 200 }} /></Form.Item>
             <Form.Item name="unitCode" label="ОКЕИ" rules={[{ required: true }]}><ClassifierSelect kind="okei" style={{ width: 200 }} /></Form.Item>
           </Space>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="defaultAmount" label="Сумма по умолчанию"><Input style={{ width: 120 }} /></Form.Item>
             <Form.Item name="defaultStatusFactCode" label="Статус факта"><ClassifierSelect kind="status_fact" style={{ width: 220 }} /></Form.Item>
             <Form.Item name="factDateRule" label="Правило даты факта"><Select style={{ width: 160 }} options={[{ value: "first_day", label: "Первое число" }, { value: "last_day", label: "Последнее число" }, { value: "manual", label: "Вручную" }]} /></Form.Item>

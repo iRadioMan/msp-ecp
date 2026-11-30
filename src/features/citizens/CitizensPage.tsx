@@ -60,16 +60,16 @@ export default function CitizensPage({ info }: { info: AppInfo }) {
         { title: "Проверка", dataIndex: "verificationState", width: 130, render: (v: string) => <Tag color={STATE_COLOR[v]}>{STATE_LABEL[v] ?? v}</Tag> },
         { title: "Действия", width: 180, render: (_: any, r: Citizen) => (<Space><Button size="small" onClick={() => openModal(r)}>Изменить</Button><Popconfirm title="Удалить?" onConfirm={() => del(r.id)}><Button size="small" danger>Удалить</Button></Popconfirm></Space>) },
       ]} />
-      <Modal open={openEdit} title={editing ? "Гражданин" : "Новый гражданин"} onOk={save} onCancel={() => setOpenEdit(false)} okText="Сохранить" cancelText="Отмена">
+      <Modal width={760} open={openEdit} title={editing ? "Гражданин" : "Новый гражданин"} onOk={save} onCancel={() => setOpenEdit(false)} okText="Сохранить" cancelText="Отмена">
         <Form form={form} layout="vertical">
           <Form.Item name="snils" label="СНИЛС (11 цифр)" rules={[{ required: true }]}><Input disabled={!!editing} /></Form.Item>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="lastName" label="Фамилия" rules={[{ required: true }]}><Input /></Form.Item>
             <Form.Item name="firstName" label="Имя" rules={[{ required: true }]}><Input /></Form.Item>
             <Form.Item name="middleName" label="Отчество"><Input /></Form.Item>
           </Space>
           <Form.Item name="birthDate" label="Дата рождения (ГГГГ-ММ-ДД)"><Input placeholder="2015-06-05" /></Form.Item>
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item name="birthDay" label="День (особая)"><Input style={{ width: 100 }} /></Form.Item>
             <Form.Item name="birthMonth" label="Месяц"><Input style={{ width: 100 }} /></Form.Item>
             <Form.Item name="birthYear" label="Год"><Input style={{ width: 100 }} /></Form.Item>

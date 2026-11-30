@@ -270,7 +270,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
                 <div>
                   <b>Периоды назначения</b>
                   {fields.map((f) => (
-                    <Space key={f.key} size="small" style={{ display: "flex", marginTop: 8 }} align="baseline">
+                    <Space key={f.key} size="small" wrap style={{ display: "flex", marginTop: 8 }} align="baseline">
                       <Form.Item name={[f.name, "dateFrom"]} noStyle><Input placeholder="Дата с" style={{ width: 130 }} /></Form.Item>
                       <Form.Item name={[f.name, "dateTo"]} noStyle><Input placeholder="Дата по" style={{ width: 130 }} /></Form.Item>
                       <Form.Item name={[f.name, "amount"]} noStyle><Input placeholder="Сумма" style={{ width: 100 }} /></Form.Item>
@@ -289,7 +289,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
               <div style={{ marginTop: 12 }}>
                 <b>Связанное лицо (лицо-основание)</b>
                 {fields.map((f) => (
-                  <Space key={f.key} size="small" style={{ display: "flex", marginTop: 8 }} align="baseline">
+                  <Space key={f.key} size="small" wrap style={{ display: "flex", marginTop: 8 }} align="baseline">
                     <Form.Item name={[f.name, "snils"]} noStyle><Input placeholder="СНИЛС" style={{ width: 130 }} /></Form.Item>
                     <Form.Item name={[f.name, "lastName"]} noStyle><Input placeholder="Фамилия" style={{ width: 130 }} /></Form.Item>
                     <Form.Item name={[f.name, "firstName"]} noStyle><Input placeholder="Имя" style={{ width: 110 }} /></Form.Item>
@@ -309,7 +309,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
         </Form>
       </Modal>
 
-      <Modal width={680} open={bulkOpen} title="Массовое заполнение" onOk={saveBulk} onCancel={() => setBulkOpen(false)} okText="Применить" cancelText="Отмена">
+      <Modal width={760} open={bulkOpen} title="Массовое заполнение" onOk={saveBulk} onCancel={() => setBulkOpen(false)} okText="Применить" cancelText="Отмена">
         <Form form={bulkForm} layout="vertical">
           <Form.Item name="onlyMissing" label="Только пустые поля" valuePropName="checked"><Switch /></Form.Item>
           <Space size="large" wrap>

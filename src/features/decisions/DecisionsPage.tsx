@@ -111,7 +111,7 @@ export default function DecisionsPage({ info }: { info: AppInfo }) {
               <div>
                 <b>Периоды назначения</b>
                 {fields.map((f) => (
-                  <Space key={f.key} size="small" style={{ display: "flex", marginTop: 8 }} align="baseline">
+                  <Space key={f.key} size="small" wrap style={{ display: "flex", marginTop: 8 }} align="baseline">
                     <Form.Item name={[f.name, "dateFrom"]} rules={[{ required: true }]} noStyle><Input placeholder="Дата с ГГГГ-ММ-ДД" style={{ width: 150 }} /></Form.Item>
                     <Form.Item name={[f.name, "dateTo"]} noStyle><Input placeholder="Дата по" style={{ width: 130 }} /></Form.Item>
                     <Form.Item name={[f.name, "amount"]} noStyle><Input placeholder="Сумма" style={{ width: 90 }} /></Form.Item>
