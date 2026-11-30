@@ -29,6 +29,7 @@ export default function SettingsPage({ info }: { info: AppInfo }) {
           <Descriptions.Item label="Каталог данных">{info.dataDir}</Descriptions.Item>
           <Descriptions.Item label="Файл БД">{info.dbPath}</Descriptions.Item>
           <Descriptions.Item label="Версия схемы">{info.schemaVersion}</Descriptions.Item>
+          <Descriptions.Item label="Версия программы">{info.appVersion}</Descriptions.Item>
         </Descriptions>
         <Space style={{ marginTop: 12 }}>
           <Button onClick={backup}>Создать резервную копию</Button>

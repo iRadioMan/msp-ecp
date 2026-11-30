@@ -25,6 +25,7 @@ pub fn set_setting(db: &Db, key: &str, value: &str) -> AppResult<()> {
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
+    pub app_version: String,
     pub node_id: String,
     pub node_role: String,
     pub data_dir: String,
@@ -39,6 +40,7 @@ pub struct AppInfo {
 pub fn app_info(db: &Db) -> AppResult<AppInfo> {
     let settings = get_settings(db)?;
     Ok(AppInfo {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
         node_id: db.node_id()?,
         node_role: db.get_setting_or("node_role", "central")?,
         data_dir: db.data_dir.to_string_lossy().to_string(),

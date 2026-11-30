@@ -9,4 +9,4 @@ export interface Fact { id: string; organizationId: string; decisionId: string; 
 export interface ExportBatch { id: string; kind: string; providerId: string; scopeOrgIds: string[]; filePath: string; fileName: string; fileSha256: string; rowCount: number; workflowStatus: string; createdAt: string; uploadedAt?: string; protocolImportedAt?: string }
 export interface ExportItem { id: string; batchId: string; entityType: string; entityId: string; recordGuid: string; itemStatus: string; ecpId?: string; errorText?: string }
 export interface Issue { severity: string; entityType: string; entityId: string; field?: string; code: string; message: string; hint?: string }
-export interface AppInfo { nodeId: string; nodeRole: string; dataDir: string; dbPath: string; schemaVersion: number; providerId?: string; regionCode?: string; hasPassphrase: boolean; firstRun: boolean }
+export interface AppInfo { appVersion: string; nodeId: string; nodeRole: string; dataDir: string; dbPath: string; schemaVersion: number; providerId?: string; regionCode?: string; hasPassphrase: boolean; firstRun: boolean }

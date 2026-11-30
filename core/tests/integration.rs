@@ -402,3 +402,13 @@ fn authoritative_classifiers_and_import() {
     assert!(txt.contains("kind;code;name"));
     assert!(txt.contains("reason_status;01;Причина А"));
 }
+
+#[test]
+fn app_info_includes_version() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let info = settings_api::app_info(&db).unwrap();
+    assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
+    assert!(!info.app_version.is_empty());
+    assert_eq!(info.node_role, "central");
+}

@@ -79,6 +79,9 @@ pub fn run() {
             }
             maybe_backup(&db);
             app.manage(AppState { db });
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.set_title(&format!("МСП-Экспорт v{}", env!("CARGO_PKG_VERSION")));
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -28,7 +28,11 @@ npm run typecheck
 npm run build
 cargo test -p msp-core      # 13 unit + 7 integration
 cargo check -p msp-ecp      # компиляция Tauri-приложения
-npm run tauri build         # установщик (требует WebView2/NSIS)
+npm run tauri build         # установщик; patch-версия увеличивается автоматически
+npm run version:bump        # только поднять версию без сборки
+```
+
+Версия хранится в `package.json`, `src-tauri/tauri.conf.json` и `Cargo.toml` (workspace) одновременно; при `tauri build` скрипт `scripts/tauri.mjs` сначала увеличивает patch, затем запускает настоящий CLI. `tauri dev` версию не трогает. Версия выводится в заголовке окна, в шапке и в «Настройках».
 ```
 
 ## Решения по реализации
