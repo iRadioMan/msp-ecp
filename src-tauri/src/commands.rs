@@ -316,6 +316,46 @@ pub fn import_measure_ids(state: State<'_, AppState>, path: String, org_id: Stri
     service::protocol::import_measure_ids(&state.db, std::path::Path::new(&path), &org_id)
 }
 
+// ===================== historical import =====================
+
+#[tauri::command]
+pub fn hist_create_batch(state: State<'_, AppState>) -> AppResult<service::historical::HistBatch> {
+    service::historical::create_batch(&state.db)
+}
+#[tauri::command]
+pub fn hist_batches(state: State<'_, AppState>) -> AppResult<Vec<service::historical::HistBatch>> {
+    service::historical::list_batches(&state.db)
+}
+#[tauri::command]
+pub fn hist_import_file(state: State<'_, AppState>, batch_id: String, kind: String, path: String) -> AppResult<service::historical::HistImportSummary> {
+    service::historical::import_file(&state.db, &batch_id, &kind, std::path::Path::new(&path))
+}
+#[tauri::command]
+pub fn hist_enrich(state: State<'_, AppState>, batch_id: String, options: service::historical::HistEnrichOptions) -> AppResult<service::historical::HistEnrichSummary> {
+    service::historical::enrich(&state.db, &batch_id, &options)
+}
+#[tauri::command]
+pub fn hist_rows(state: State<'_, AppState>, batch_id: String, filter: service::historical::HistFilter) -> AppResult<Vec<service::historical::HistRow>> {
+    service::historical::list_rows(&state.db, &batch_id, &filter)
+}
+#[tauri::command]
+pub fn hist_update_row(state: State<'_, AppState>, input: service::historical::HistRowEdit) -> AppResult<service::historical::HistRow> {
+    service::historical::update_row(&state.db, &input)
+}
+#[tauri::command]
+pub fn hist_bulk_fill(state: State<'_, AppState>, batch_id: String, patch: service::historical::HistBulkFill) -> AppResult<usize> {
+    service::historical::bulk_fill(&state.db, &batch_id, &patch)
+}
+#[tauri::command]
+pub fn hist_export(state: State<'_, AppState>, batch_id: String, out_dir: Option<String>) -> AppResult<service::historical::HistExportResult> {
+    let dir = out_dir.map(PathBuf::from).unwrap_or_else(|| exports_dir(&state.db));
+    service::historical::export_batch(&state.db, &batch_id, &dir, 10000)
+}
+#[tauri::command]
+pub fn hist_exports(state: State<'_, AppState>, batch_id: String) -> AppResult<Vec<service::historical::HistExportRecord>> {
+    service::historical::list_exports(&state.db, &batch_id)
+}
+
 // ===================== sync =====================
 
 #[tauri::command]

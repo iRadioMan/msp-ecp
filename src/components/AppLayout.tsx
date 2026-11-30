@@ -1,7 +1,7 @@
 import { Layout, Menu, Tag, Typography } from "antd";
 import {
   DatabaseOutlined, TeamOutlined, FileTextOutlined, CalendarOutlined,
-  CloudUploadOutlined, SyncOutlined, SettingOutlined,
+  CloudUploadOutlined, SyncOutlined, SettingOutlined, HistoryOutlined,
 } from "@ant-design/icons";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { AppInfo } from "../api/types";
@@ -11,15 +11,17 @@ const { Header, Sider, Content } = Layout;
 export default function AppLayout({ info, children }: { info: AppInfo; children: React.ReactNode }) {
   const nav = useNavigate();
   const loc = useLocation();
-  const items = [
+  const allItems = [
     { key: "/dictionaries", icon: <DatabaseOutlined />, label: "Справочники" },
     { key: "/citizens", icon: <TeamOutlined />, label: "Граждане" },
     { key: "/decisions", icon: <FileTextOutlined />, label: "Решения" },
     { key: "/facts", icon: <CalendarOutlined />, label: "Факты" },
     { key: "/exports", icon: <CloudUploadOutlined />, label: "Выгрузки и протоколы" },
+    { key: "/history", icon: <HistoryOutlined />, label: "Исторический импорт" },
     { key: "/sync", icon: <SyncOutlined />, label: "Синхронизация" },
     { key: "/settings", icon: <SettingOutlined />, label: "Настройки" },
   ];
+  const items = info.nodeRole === "central" ? allItems : allItems.filter((i) => i.key !== "/history");
   const selected = items.find((i) => loc.pathname.startsWith(i.key))?.key ?? "/decisions";
   return (
     <Layout style={{ minHeight: "100vh" }}>

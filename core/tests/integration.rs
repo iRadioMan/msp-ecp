@@ -471,3 +471,130 @@ fn satellite_can_create_facts_and_return_them() {
     }).unwrap();
     assert!(central_facts.iter().any(|x| x.decision_id == did && x.period_from == "2026-09-01"));
 }
+
+#[test]
+fn historical_import_generate_edit_export_isolated() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let s = seed_reference(&db); // org ecp_onmsz_id = 7000000001, provider 5184
+
+    let reg = tmp.path().join("registry.csv");
+    std::fs::write(&reg, "Идентификатор ЛМСЗ;Код ЛМСЗ;Наименование ЛМСЗ;КБК;Идентификатор локальной категории;Код локальной категории;Наименование локальной категории;Идентификаторы предыдущих версий ЛМСЗ;Дата начала действия ЛМСЗ;Дата окончания действия ЛМСЗ\n6529e60b-deae-4064-aaf3-8f38b69fcf1b;2201542200072;Питание школьников;00000000000000000000;fd1513e3-f8d8-4f0e-8521-989de4ba2415;2201542200072146001;Школьники;;01.01.2023;\n").unwrap();
+
+    let facts = tmp.path().join("facts.csv");
+    std::fs::write(&facts, "СНИЛС;Наименование ЛМСЗ;Сумма;Дата начала действия;Дата окончания действия;Форма представления;Дата решения;Код ОНМСЗ;Код меры по КМСЗ\n11223344595;Питание школьников;1;01.09.2026;31.05.2027;1;01.09.2026;7000000001;220063\n00123035457;Питание школьников;1;01.09.2025;31.05.2026;1;01.09.2025;7000000001;220063\n").unwrap();
+
+    let stats = tmp.path().join("stats.csv");
+    std::fs::write(&stats, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО получателя МСЗ(П);СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент;ФИО лица-основания;СНИЛС лица-основания;Дата загрузки\np1;f1;Иванова Ирина Олеговна;11223344595;2201542200072;01.09.2026;01.09.2026;31.05.2027;1;1530;;;\np1;f2;Петрова Валерия Олеговна;00123035457;2201542200072;01.09.2025;01.09.2025;31.05.2026;1;1530;;;\n").unwrap();
+
+    let b = historical::create_batch(&db).unwrap();
+    assert_eq!(historical::import_file(&db, &b.id, "registry", &reg).unwrap().imported, 1);
+    assert_eq!(historical::import_file(&db, &b.id, "facts", &facts).unwrap().imported, 2);
+    assert_eq!(historical::import_file(&db, &b.id, "stats", &stats).unwrap().imported, 2);
+
+    let sum = historical::enrich(&db, &b.id, &historical::HistEnrichOptions {
+        group: true,
+        generate_numbers: true,
+        include_terminations: true,
+        number_pattern: None,
+    }).unwrap();
+    // 2 assignments + 1 termination (closed measure ends 31.05.2026 < 15.12.2026)
+    assert_eq!(sum.rows, 3, "rows={} terminations={}", sum.rows, sum.terminations);
+    assert_eq!(sum.terminations, 1);
+
+    let rows = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap();
+    assert!(rows.iter().all(|r| r.status == "needs_data"));
+    // Registry / cross-source enrichment worked.
+    let a = rows.iter().find(|r| r.doc_type_code == "3" && r.snils.as_deref() == Some("11223344595")).unwrap();
+    assert_eq!(a.kmsz_code.as_deref(), Some("220063"));
+    assert_eq!(a.local_measure_code.as_deref(), Some("2201542200072"));
+    assert_eq!(a.local_category_code.as_deref(), Some("2201542200072146001"));
+    assert_eq!(a.form_code.as_deref(), Some("1"));
+    assert_eq!(a.unit_code.as_deref(), Some("383"));
+    assert_eq!(a.last_name.as_deref(), Some("Иванова"));
+    assert!(a.birth_date.is_none());
+    assert!(a.decision_number.as_deref().unwrap_or("").starts_with("HIST-"));
+
+    // Bulk fill reference defaults, then fill DOB and the termination reason.
+    historical::bulk_fill(&db, &b.id, &historical::HistBulkFill {
+        organization_id: Some(s.org_id.clone()),
+        kmsz_code: Some("220063".into()),
+        local_measure_uuid: Some("6529e60b-deae-4064-aaf3-8f38b69fcf1b".into()),
+        local_measure_code: Some("2201542200072".into()),
+        local_category_uuid: Some("fd1513e3-f8d8-4f0e-8521-989de4ba2415".into()),
+        local_category_code: Some("2201542200072146001".into()),
+        form_code: Some("1".into()),
+        periodicity_code: Some("5".into()),
+        financing_code: Some("5".into()),
+        basis_code: Some("1".into()),
+        unit_code: Some("383".into()),
+        number_pattern: None,
+        only_missing: true,
+    }).unwrap();
+    for r in historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap() {
+        let mut e = historical::HistRowEdit { id: r.id.clone(), birth_date: Some("2015-06-05".into()), ..Default::default() };
+        // Preserve periods; update_row keeps existing when empty.
+        if r.doc_type_code == "5" {
+            e.reason_code = Some("1".into());
+        }
+        historical::update_row(&db, &e).unwrap();
+    }
+    let ready = historical::list_rows(&db, &b.id, &historical::HistFilter { status: Some("ready".into()), ..Default::default() }).unwrap();
+    assert_eq!(ready.len(), 3, "all rows ready: {:?}", ready.iter().map(|r| (&r.status, &r.missing)).collect::<Vec<_>>());
+
+    let out = tmp.path().join("hist-exports");
+    let res = historical::export_batch(&db, &b.id, &out, 1).unwrap();
+    assert_eq!(res.decision_count, 3);
+    assert_eq!(res.package_count, 3);
+    let mut saw3 = false;
+    let mut saw5 = false;
+    for f in &res.files {
+        let (header, rows) = read_with_separator(Path::new(&f.path), b',').unwrap();
+        assert_eq!(header, decisions_columns().iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        for row in rows {
+            if row.get(2).map(|s| !s.is_empty()).unwrap_or(false) {
+                match row.get(3).map(|s| s.as_str()) {
+                    Some("3") => { saw3 = true; assert_eq!(row.get(51).map(|s| s.as_str()), Some("true")); }
+                    Some("5") => { saw5 = true; }
+                    _ => {}
+                }
+            }
+        }
+    }
+    assert!(saw3 && saw5, "both assignment and termination exported");
+
+    // Isolation: nothing leaked into the normal tables.
+    let conn = db.pool.get().unwrap();
+    let dcount: i64 = conn.query_row("SELECT count(*) FROM decisions", [], |r| r.get(0)).unwrap();
+    let fcount: i64 = conn.query_row("SELECT count(*) FROM facts", [], |r| r.get(0)).unwrap();
+    assert_eq!(dcount, 0, "historical rows must not create normal decisions");
+    assert_eq!(fcount, 0, "historical rows must not create normal facts");
+    drop(conn);
+    assert_eq!(historical::list_exports(&db, &b.id).unwrap().len(), 1);
+}
+
+#[test]
+fn migration_from_v1_adds_historical_tables() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let path = dir.join("msp-ecp.sqlite3");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("../migrations/001_init.sql")).unwrap();
+        conn.execute(
+            "INSERT INTO settings(key,value) VALUES('schema_version','1')
+             ON CONFLICT(key) DO UPDATE SET value='1'",
+            [],
+        ).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+    }
+    let db = Db::open(dir).unwrap();
+    let conn = db.pool.get().unwrap();
+    let n: i64 = conn.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='hist_rows'",
+        [], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(n, 1, "hist_rows created by migration 002");
+    let v: String = conn.query_row("SELECT value FROM settings WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, "2");
+}

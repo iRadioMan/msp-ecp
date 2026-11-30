@@ -147,7 +147,16 @@ pub fn run() {
             commands::import_measure_ids,
             commands::sync_export,
             commands::sync_preview,
-            commands::sync_apply
+            commands::sync_apply,
+            commands::hist_create_batch,
+            commands::hist_batches,
+            commands::hist_import_file,
+            commands::hist_enrich,
+            commands::hist_rows,
+            commands::hist_update_row,
+            commands::hist_bulk_fill,
+            commands::hist_export,
+            commands::hist_exports
         ])
         .run(tauri::generate_context!())
         .expect("Ошибка запуска приложения");

@@ -12,6 +12,7 @@ import FactsPage from "./features/facts/FactsPage";
 import ExportsPage from "./features/exports/ExportsPage";
 import SyncPage from "./features/sync/SyncPage";
 import SettingsPage from "./features/settings/SettingsPage";
+import HistoricalImportPage from "./features/history/HistoricalImportPage";
 
 export default function App() {
   const { data, isLoading, error, refetch } = useQuery<AppInfo>({
@@ -39,6 +40,7 @@ export default function App() {
         <Route path="/exports" element={<ExportsPage info={data} />} />
         <Route path="/sync" element={<SyncPage info={data} />} />
         <Route path="/settings" element={<SettingsPage info={data} />} />
+        <Route path="/history" element={<HistoricalImportPage info={data} />} />
         <Route path="*" element={<Result status="404" title="Страница не найдена" extra={<Button onClick={() => (window.location.hash = "#/decisions")}>На главную</Button>} />} />
       </Routes>
     </AppLayout>
