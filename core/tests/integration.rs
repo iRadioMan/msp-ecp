@@ -369,13 +369,24 @@ fn authoritative_classifiers_and_import() {
 
     assert_eq!(dictionaries::list_classifiers(&db, "es_type").unwrap().len(), 4);
     assert_eq!(dictionaries::list_classifiers(&db, "es_block_reason").unwrap().len(), 7);
+    assert_eq!(dictionaries::list_classifiers(&db, "action_type").unwrap().len(), 11);
+    let forms = dictionaries::list_classifiers(&db, "form").unwrap();
+    assert_eq!(forms.len(), 6);
+    assert!(forms.iter().any(|c| c.code == "7" && c.name == "Электронный сертификат"));
+    assert_eq!(dictionaries::list_classifiers(&db, "periodicity").unwrap().len(), 8);
+    assert_eq!(dictionaries::list_classifiers(&db, "basis").unwrap().len(), 3);
+    let sf = dictionaries::list_classifiers(&db, "status_fact").unwrap();
+    assert_eq!(sf.len(), 2);
+    assert!(sf.iter().any(|c| c.code == "5" && c.name == "Доставлено"));
+    assert_eq!(dictionaries::list_classifiers(&db, "delivery_method").unwrap().len(), 7);
+    assert_eq!(dictionaries::list_classifiers(&db, "okei").unwrap().len(), 4);
 
     // Import a single-kind classifier file (Код;Наименование).
     let p = tmp.path().join("period.csv");
-    std::fs::write(&p, "Код;Наименование\n01;Ежемесячно\n02;Ежеквартально\n").unwrap();
-    let rep = dictionaries::import_classifiers(&db, &p, Some("periodicity")).unwrap();
+    std::fs::write(&p, "Код;Наименование\n01;Причина А\n02;Причина Б\n").unwrap();
+    let rep = dictionaries::import_classifiers(&db, &p, Some("reason_status")).unwrap();
     assert_eq!(rep.imported, 2);
-    assert_eq!(dictionaries::list_classifiers(&db, "periodicity").unwrap().len(), 2);
+    assert_eq!(dictionaries::list_classifiers(&db, "reason_status").unwrap().len(), 2);
 
     // Import a multi-kind file (Вид;Код;Наименование).
     let p2 = tmp.path().join("multi.csv");
@@ -389,5 +400,5 @@ fn authoritative_classifiers_and_import() {
     dictionaries::export_classifiers(&db, &out).unwrap();
     let txt = std::fs::read_to_string(&out).unwrap();
     assert!(txt.contains("kind;code;name"));
-    assert!(txt.contains("periodicity;01;Ежемесячно"));
+    assert!(txt.contains("reason_status;01;Причина А"));
 }

@@ -386,7 +386,7 @@ pub fn seed_defaults(db: &Db) -> AppResult<()> {
         upsert_classifier(db, "doc_type", code, name, code.parse().unwrap_or(0), true)?;
     }
     // ОКЕИ — только коды, реально используемые в сведениях МСЗ(П).
-    for (code, name) in [("383", "Рубль"), ("796", "Штука"), ("359", "День")] {
+    for (code, name) in [("383", "Рубль"), ("796", "Штука"), ("359", "День"), ("744", "Процент")] {
         upsert_classifier(db, "okei", code, name, 0, true)?;
     }
     // Допустимые значения поля «Тип сертификата» (алгоритм, п. 3.13.4).
@@ -410,8 +410,66 @@ pub fn seed_defaults(db: &Db) -> AppResult<()> {
     ] {
         upsert_classifier(db, "es_block_reason", code, name, 0, true)?;
     }
-    upsert_classifier(db, "form", "1", "Денежная", 0, true)?;
-    upsert_classifier(db, "basis", "1", "По заявлению", 0, true)?;
+    // Типы действий (Met_rek_RSMSZSMEV, «Справочник типов действий для МСЗ»).
+    for (code, name) in [
+        ("1", "Назначение"),
+        ("2", "Отказ"),
+        ("3", "Прекращение"),
+        ("4", "Приостановление"),
+        ("5", "Аннулирование (отмена)"),
+        ("6", "Возобновление"),
+        ("7", "Восстановление"),
+        ("8", "Индексация"),
+        ("9", "Изменение"),
+        ("10", "Продление"),
+        ("11", "Обновление сведений без решения"),
+    ] {
+        upsert_classifier(db, "action_type", code, name, code.parse().unwrap_or(0), true)?;
+    }
+    // Формы предоставления (Met_rek_RSMSZSMEV, раздел 4.2).
+    for (code, name) in [
+        ("1", "Денежная"),
+        ("2", "Натуральная"),
+        ("3", "Льготы"),
+        ("4", "Услуги"),
+        ("5", "Электронный сертификат ФК"),
+        ("7", "Электронный сертификат"),
+    ] {
+        upsert_classifier(db, "form", code, name, code.parse().unwrap_or(0), true)?;
+    }
+    // Периодичность предоставления (Met_rek_RSMSZSMEV).
+    for (code, name) in [
+        ("1", "Разовая"),
+        ("2", "Ежемесячная"),
+        ("3", "Ежеквартально"),
+        ("4", "Раз в полугодие"),
+        ("5", "Ежегодно"),
+        ("6", "Раз в два года"),
+        ("7", "Двухнедельная"),
+        ("8", "Не установлена"),
+    ] {
+        upsert_classifier(db, "periodicity", code, name, code.parse().unwrap_or(0), true)?;
+    }
+    // Основание решения (Met_rek_RSMSZSMEV).
+    for (code, name) in [("1", "По заявлению"), ("2", "Проактивно"), ("3", "Беззаявительно")] {
+        upsert_classifier(db, "basis", code, name, code.parse().unwrap_or(0), true)?;
+    }
+    // Статус факта (Met_rek_RSMSZSMEV, «Статус доставочного документа»).
+    for (code, name) in [("3", "Не доставлено"), ("5", "Доставлено")] {
+        upsert_classifier(db, "status_fact", code, name, code.parse().unwrap_or(0), true)?;
+    }
+    // Способы доставки (Met_rek_RSMSZSMEV).
+    for (code, name) in [
+        ("1", "Почта"),
+        ("2", "Банковские реквизиты"),
+        ("3", "КОИГ"),
+        ("5", "Спецучреждения"),
+        ("6", "Карта МИР"),
+        ("7", "Исправительное учреждение"),
+        ("8", "Иной способ доставки"),
+    ] {
+        upsert_classifier(db, "delivery_method", code, name, code.parse().unwrap_or(0), true)?;
+    }
     Ok(())
 }
 

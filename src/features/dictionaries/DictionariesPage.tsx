@@ -208,8 +208,8 @@ function ClassifiersTab({ ro }: { ro: boolean }) {
       </Space>
       <Alert
         type="info" showIcon style={{ marginBottom: 12 }}
-        message="Базовые справочники заполнены из официального алгоритма СФР: doc_type, es_type, es_block_reason, okei (383/796/359), form (1), basis (1)."
-        description="Коды периодичности, финансирования, статусов факта, причин неоплаты и способов доставки публикуются только в ЕСНСИ. Загрузите выгрузку справочника через «Импорт CSV/XLSX»: колонки Вид;Код;Наименование (или Код;Наименование для выбранного вида)."
+        message="Заполнено из официальных документов СФР: doc_type, action_type, form, periodicity, basis, status_fact, delivery_method, es_type, es_block_reason, okei (383/796/359/744)."
+        description="Источники финансирования, причины неоплаты/отказа/отмены, регионы, ОКТМО и ТРУ в открытых документах не перечислены — загрузите их из ЕСНСИ через «Импорт CSV/XLSX»: колонки Вид;Код;Наименование (или Код;Наименование для выбранного вида)."
       />
       <Table rowKey="code" size="small" dataSource={data} columns={[
         { title: "Код", dataIndex: "code", width: 160 },
