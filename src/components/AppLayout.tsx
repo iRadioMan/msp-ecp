@@ -1,0 +1,44 @@
+import { Layout, Menu, Tag, Typography } from "antd";
+import {
+  DatabaseOutlined, TeamOutlined, FileTextOutlined, CalendarOutlined,
+  CloudUploadOutlined, SyncOutlined, SettingOutlined,
+} from "@ant-design/icons";
+import { useLocation, useNavigate } from "react-router-dom";
+import type { AppInfo } from "../api/types";
+
+const { Header, Sider, Content } = Layout;
+
+export default function AppLayout({ info, children }: { info: AppInfo; children: React.ReactNode }) {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const items = [
+    { key: "/dictionaries", icon: <DatabaseOutlined />, label: "Справочники" },
+    { key: "/citizens", icon: <TeamOutlined />, label: "Граждане" },
+    { key: "/decisions", icon: <FileTextOutlined />, label: "Решения" },
+    { key: "/facts", icon: <CalendarOutlined />, label: "Факты" },
+    { key: "/exports", icon: <CloudUploadOutlined />, label: "Выгрузки и протоколы" },
+    { key: "/sync", icon: <SyncOutlined />, label: "Синхронизация" },
+    { key: "/settings", icon: <SettingOutlined />, label: "Настройки" },
+  ];
+  const selected = items.find((i) => loc.pathname.startsWith(i.key))?.key ?? "/decisions";
+  return (
+    <Layout style={{ minHeight: "100vh" }}>
+      <Sider theme="light" width={220} style={{ borderRight: "1px solid #f0f0f0" }}>
+        <div style={{ padding: 16, fontWeight: 600, fontSize: 16 }}>МСП-Экспорт</div>
+        <Menu mode="inline" selectedKeys={[selected]} items={items} onClick={(e) => nav(e.key)} />
+      </Sider>
+      <Layout>
+        <Header style={{ background: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", paddingInline: 24, borderBottom: "1px solid #f0f0f0" }}>
+          <Typography.Text type="secondary">ГИС ЕЦП — размещение сведений о МСЗ(П)</Typography.Text>
+          <div>
+            <Tag color={info.nodeRole === "central" ? "green" : "blue"}>
+              {info.nodeRole === "central" ? "Центральный узел" : "Узел-satellite"}
+            </Tag>
+            <Tag>регион {info.regionCode ?? "—"}</Tag>
+          </div>
+        </Header>
+        <Content style={{ margin: 16 }}>{children}</Content>
+      </Layout>
+    </Layout>
+  );
+}

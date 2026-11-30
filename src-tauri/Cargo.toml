@@ -1,0 +1,29 @@
+[package]
+name = "msp-ecp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "МСП-Экспорт desktop application"
+default-run = "msp-ecp"
+
+[lib]
+name = "msp_ecp_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+msp-core = { path = "../core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+chrono = "0.4"
+uuid = { version = "1", features = ["v4"] }
