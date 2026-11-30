@@ -614,3 +614,77 @@ fn historical_registry_import_accepts_cp1251() {
     let all = historical::list_batches(&db).unwrap();
     assert_eq!(all.len(), 1);
 }
+
+#[test]
+fn historical_merges_sources_dedupes_and_filters_pre_2023() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let s = seed_reference(&db);
+
+    let reg = tmp.path().join("registry.csv");
+    std::fs::write(&reg, "Идентификатор ЛМСЗ;Код ЛМСЗ;Наименование ЛМСЗ;КБК;Идентификатор локальной категории;Код локальной категории;Наименование локальной категории;Идентификаторы предыдущих версий ЛМСЗ;Дата начала действия ЛМСЗ;Дата окончания действия ЛМСЗ\n6529e60b-deae-4064-aaf3-8f38b69fcf1b;2201542200072;Питание школьников;0;fd1513e3-f8d8-4f0e-8521-989de4ba2415;2201542200072146001;Школьники;;01.01.2023;\n").unwrap();
+
+    // Facts export: the LMSZ name is quoted and differs from the registry name;
+    // two identical rows + one pre-2023 row.
+    let facts = tmp.path().join("facts.csv");
+    std::fs::write(&facts, "СНИЛС;Наименование ЛМСЗ;Сумма;Дата начала действия;Дата окончания действия;Форма представления;Дата решения;Код ОНМСЗ;Код меры по КМСЗ\n11223344595;«Питание школьников»;1;01.09.2026;31.05.2027;1;01.09.2026;7000000001;220063\n11223344595;«Питание школьников»;1;01.09.2026;31.05.2027;1;01.09.2026;7000000001;220063\n00123035457;«Питание школьников»;1;01.12.2022;31.12.2022;1;01.12.2022;7000000001;220063\n").unwrap();
+
+    // Stats: FIO + LMSZ code + a different decision date (must merge, earliest wins).
+    let stats = tmp.path().join("stats.csv");
+    std::fs::write(&stats, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО получателя МСЗ(П);СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент;ФИО лица-основания;СНИЛС лица-основания;Дата загрузки\np;f;Иванова Ирина Олеговна;11223344595;2201542200072;02.09.2026;01.09.2026;31.05.2027;1;1530;;;\n").unwrap();
+
+    let b = historical::create_batch(&db).unwrap();
+    historical::import_file(&db, &b.id, "registry", &reg).unwrap();
+    let rf = historical::import_file(&db, &b.id, "facts", &facts).unwrap();
+    assert_eq!(rf.imported, 2);
+    assert_eq!(rf.skipped, 1, "pre-2023 row is skipped");
+    // Deliberately import the stats file via the "facts" button: auto-detection fixes it.
+    let rs = historical::import_file(&db, &b.id, "facts", &stats).unwrap();
+    assert_eq!(rs.kind, "stats");
+    assert_eq!(rs.imported, 1);
+
+    let sum = historical::enrich(&db, &b.id, &historical::HistEnrichOptions {
+        group: true, generate_numbers: true, include_terminations: false, number_pattern: None,
+    }).unwrap();
+    assert_eq!(sum.rows, 1, "facts+stats collapse into one assignment");
+    assert_eq!(sum.filtered, 0);
+
+    let rows = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap();
+    let r = &rows[0];
+    assert_eq!(r.last_name.as_deref(), Some("Иванова"), "ФИО comes from the stats report");
+    assert_eq!(r.lmsz_code.as_deref(), Some("2201542200072"));
+    assert_eq!(r.local_measure_code.as_deref(), Some("2201542200072"));
+    assert_eq!(r.local_category_code.as_deref(), Some("2201542200072146001"));
+    assert_eq!(r.kmsz_code.as_deref(), Some("220063"));
+    assert_eq!(r.form_code.as_deref(), Some("1"));
+    assert_eq!(r.periods.len(), 1, "duplicate periods are merged");
+    assert_eq!(r.periods[0].date_from, "2026-09-01");
+    assert_eq!(r.decision_date.as_deref(), Some("2026-09-01"), "earliest decision date");
+
+    // Fill remaining fields and export: exactly one decision.
+    historical::bulk_fill(&db, &b.id, &historical::HistBulkFill {
+        organization_id: Some(s.org_id.clone()),
+        kmsz_code: Some("220063".into()),
+        local_measure_uuid: Some("6529e60b-deae-4064-aaf3-8f38b69fcf1b".into()),
+        local_measure_code: Some("2201542200072".into()),
+        local_category_uuid: Some("fd1513e3-f8d8-4f0e-8521-989de4ba2415".into()),
+        local_category_code: Some("2201542200072146001".into()),
+        form_code: Some("1".into()),
+        periodicity_code: Some("5".into()),
+        financing_code: Some("5".into()),
+        basis_code: Some("1".into()),
+        unit_code: Some("383".into()),
+        number_pattern: None,
+        only_missing: true,
+    }).unwrap();
+    let row = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap().remove(0);
+    historical::update_row(&db, &historical::HistRowEdit { id: row.id.clone(), birth_date: Some("2015-06-05".into()), ..Default::default() }).unwrap();
+
+    let out = tmp.path().join("hist-out");
+    let res = historical::export_batch(&db, &b.id, &out, 10000).unwrap();
+    assert_eq!(res.decision_count, 1, "no duplicate decisions");
+    let f = &res.files[0];
+    let text = std::fs::read_to_string(&f.path).unwrap();
+    assert!(text.contains("Иванова"), "ФИО in exported CSV");
+    assert!(text.contains("2201542200072"), "LMSZ code in exported CSV");
+}

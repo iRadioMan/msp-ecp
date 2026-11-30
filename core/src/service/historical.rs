@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use chrono::{Datelike, NaiveDate};
@@ -22,6 +22,7 @@ use super::exports::csv_options;
 const COLS: &str = "id,batch_id,group_key,seq,source,snils,last_name,first_name,middle_name,fio_raw,birth_date,lmsz_code,lmsz_name,local_measure_uuid,local_measure_code,local_category_uuid,local_category_code,kmsz_code,onmsz_code,organization_id,form_code,periodicity_code,financing_code,basis_code,unit_code,decision_number,decision_date,doc_type_code,action_type_code,external_measure_id,periods_json,related_json,extra_json,amount_equiv,source_fact_uuid,source_package_uuid,status,missing_json,error_text,created_at,updated_at";
 
 const HIST_END: &str = "2026-12-15";
+const HIST_START: &str = "2023-01-01";
 
 fn default_true() -> bool { true }
 
@@ -169,6 +170,7 @@ pub struct HistImportSummary { pub batch_id: String, pub kind: String, pub impor
 pub struct HistEnrichSummary {
     pub batch_id: String,
     pub rows: usize,
+    pub filtered: usize,
     pub assignments: usize,
     pub terminations: usize,
     pub ready: usize,
@@ -410,7 +412,12 @@ fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<Hi
     let conn = db.pool.get()?;
     conn.execute("DELETE FROM hist_rows WHERE batch_id=?1 AND source=?2", params![batch_id, kind])?;
     let mut imported = 0usize;
+    let mut skipped = 0usize;
     for row in rows {
+        if row.from.as_deref().map(|d| d < HIST_START).unwrap_or(true) {
+            skipped += 1;
+            continue;
+        }
         let id = new_id().to_string();
         let mut periods = Vec::new();
         if let Some(from) = row.from.clone() {
@@ -443,15 +450,36 @@ fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<Hi
     }
     let col = if kind == "facts" { "facts_file" } else { "stats_file" };
     conn.execute(&format!("UPDATE hist_batches SET {col}=?2 WHERE id=?1"), params![batch_id, path.to_string_lossy().to_string()])?;
-    Ok(HistImportSummary { batch_id: batch_id.to_string(), kind: kind.to_string(), imported, skipped: 0 })
+    Ok(HistImportSummary { batch_id: batch_id.to_string(), kind: kind.to_string(), imported, skipped })
+}
+
+fn detect_kind(path: &Path) -> AppResult<&'static str> {
+    let table = read_table_strings(path)?;
+    if table.is_empty() { return Err(AppError::validation("Файл пуст")); }
+    let hs: Vec<String> = table[0].iter().map(|h| norm_header(h)).collect();
+    let has = |a: &str| hs.iter().any(|h| h.contains(a));
+    if has("идентификаторлмсз") || (has("кодлмсз") && !has("снилс")) { return Ok("registry"); }
+    if has("фиополучателя") || has("размерназначения") || has("внешнийuuidфактаназначения") || has("суммаэквивалент") {
+        return Ok("stats");
+    }
+    Ok("facts")
 }
 
 pub fn import_file(db: &Db, batch_id: &str, kind: &str, path: &Path) -> AppResult<HistImportSummary> {
     require_central(db)?;
     let _ = get_batch(db, batch_id)?;
-    match kind {
+    let detected = detect_kind(path)?;
+    let actual: &str = if kind == "registry" {
+        if detected != "registry" {
+            return Err(AppError::validation("Файл не похож на реестр ЛМСЗ: нет колонок «Идентификатор ЛМСЗ»/«Код ЛМСЗ»"));
+        }
+        "registry"
+    } else {
+        detected
+    };
+    match actual {
         "registry" => import_registry(db, batch_id, path),
-        "facts" | "stats" => import_rows(db, batch_id, path, kind),
+        "facts" | "stats" => import_rows(db, batch_id, path, actual),
         other => Err(AppError::validation(format!("Неизвестный источник: {other}"))),
     }
 }
@@ -734,20 +762,34 @@ fn load_registry(db: &Db, batch_id: &str) -> AppResult<Vec<RegistryEntry>> {
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-fn normalize_lmsz_code(s: &str) -> String { s.trim().to_lowercase() }
+fn norm_text(s: &str) -> String {
+    s.to_lowercase()
+        .replace('ё', "е")
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+fn norm_code(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+}
 
 fn build_registry_index(entries: &[RegistryEntry]) -> HashMap<String, usize> {
     let mut idx = HashMap::new();
     for (i, e) in entries.iter().enumerate() {
-        if let Some(c) = e.lmsz_code.as_deref().map(normalize_lmsz_code).filter(|s| !s.is_empty()) {
-            idx.entry(c).or_insert(i);
+        for v in [e.lmsz_code.as_deref(), e.lmsz_uuid.as_deref()] {
+            if let Some(x) = v {
+                let k = norm_code(x);
+                if !k.is_empty() { idx.entry(k).or_insert(i); }
+            }
         }
-        if let Some(n) = e.lmsz_name.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
-            idx.entry(n).or_insert(i);
+        if let Some(n) = e.lmsz_name.as_deref() {
+            let k = norm_text(n);
+            if !k.is_empty() { idx.entry(k).or_insert(i); }
         }
         if let Some(p) = e.previous_ids.as_deref() {
             for part in p.split(|c: char| c == ';' || c == ',' || c.is_whitespace()) {
-                let k = normalize_lmsz_code(part);
+                let k = norm_code(part);
                 if !k.is_empty() { idx.entry(k).or_insert(i); }
             }
         }
@@ -755,90 +797,242 @@ fn build_registry_index(entries: &[RegistryEntry]) -> HashMap<String, usize> {
     idx
 }
 
-fn key3(a: Option<&str>, b: Option<&str>) -> String {
-    format!("{}|{}", a.unwrap_or("").trim().to_lowercase(), b.unwrap_or("").trim().to_lowercase())
+/// Resolve an LMSZ entry by code/UUID first, then by normalized name, then by
+/// containment (registry names and export names often differ by quotes/words).
+fn resolve_registry(entries: &[RegistryEntry], idx: &HashMap<String, usize>, code: Option<&str>, name: Option<&str>) -> Option<usize> {
+    if let Some(c) = code {
+        let k = norm_code(c);
+        if !k.is_empty() {
+            if let Some(&i) = idx.get(&k) { return Some(i); }
+        }
+    }
+    if let Some(n) = name {
+        let k = norm_text(n);
+        if !k.is_empty() {
+            if let Some(&i) = idx.get(&k) { return Some(i); }
+        }
+        if k.len() >= 6 {
+            let mut best: Option<usize> = None;
+            let mut best_score = usize::MAX;
+            for (i, e) in entries.iter().enumerate() {
+                if let Some(en) = e.lmsz_name.as_deref().map(norm_text) {
+                    if en.len() >= 6 && (en.contains(&k) || k.contains(&en)) {
+                        let score = en.len().abs_diff(k.len());
+                        if score < best_score { best = Some(i); best_score = score; }
+                    }
+                }
+            }
+            if best.is_some() { return best; }
+        }
+    }
+    None
 }
+
+
+#[derive(Clone, Default, PartialEq)]
+struct FactVal {
+    form: Option<String>,
+    onmsz: Option<String>,
+    kmsz: Option<String>,
+    lmsz_name: Option<String>,
+}
+#[derive(Clone, Default, PartialEq)]
+struct StatVal {
+    last_name: Option<String>,
+    first_name: Option<String>,
+    middle_name: Option<String>,
+    related: Vec<RelatedPerson>,
+    equiv: Option<String>,
+    lmsz_code: Option<String>,
+    lmsz_name: Option<String>,
+}
+
+type K3 = (String, String, String);
+type K4 = (String, String, String, String);
+
+fn period_keys(r: &HistRow) -> Option<(K3, Option<K4>)> {
+    let p = r.periods.first()?;
+    let snils = r.snils.clone().unwrap_or_default();
+    let from = p.date_from.trim().to_string();
+    let to = p.date_to.clone().unwrap_or_default().trim().to_string();
+    let k3 = (snils.clone(), from.clone(), to.clone());
+    let k4 = p.amount.as_deref().and_then(|a| normalize_decimal(a)).map(|a| (snils, from, to, a));
+    Some((k3, k4))
+}
+
+fn fill_opt(dst: &mut Option<String>, src: &Option<String>) {
+    if blank(dst) {
+        *dst = opt(src);
+    }
+}
+
+fn max_opt(a: Option<String>, b: Option<String>) -> Option<String> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(if x >= y { x } else { y }),
+        (Some(x), None) => Some(x),
+        (None, Some(y)) => Some(y),
+        (None, None) => None,
+    }
+}
+
+/// Merge a period into a group, de-duplicating identical observations and
+/// extending open/closed dates from different sources.
+fn merge_period(target: &mut Vec<Period>, p: &Period, warn: &mut Option<String>) {
+    if let Some(ex) = target.iter_mut().find(|x| x.date_from == p.date_from && x.date_to == p.date_to) {
+        if opt(&ex.amount).is_none() {
+            ex.amount = p.amount.clone();
+        } else if opt(&p.amount).is_some() && ex.amount != p.amount {
+            *warn = Some("разные суммы за один и тот же период — проверьте".into());
+        }
+        if opt(&ex.monetary_equivalent).is_none() { ex.monetary_equivalent = p.monetary_equivalent.clone(); }
+        if opt(&ex.unit_code).is_none() { ex.unit_code = p.unit_code.clone(); }
+        return;
+    }
+    if let Some(ex) = target.iter_mut().find(|x| {
+        x.date_from == p.date_from && x.amount == p.amount && x.unit_code == p.unit_code
+    }) {
+        ex.date_to = max_opt(ex.date_to.clone(), p.date_to.clone());
+        if opt(&ex.monetary_equivalent).is_none() { ex.monetary_equivalent = p.monetary_equivalent.clone(); }
+        return;
+    }
+    target.push(p.clone());
+}
+
 
 pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<HistEnrichSummary> {
     require_central(db)?;
     let _ = get_batch(db, batch_id)?;
     let registry = load_registry(db, batch_id)?;
     let reg_idx = build_registry_index(&registry);
-    // Load all parsed rows.
     let mut rows = list_rows(db, batch_id, &HistFilter { limit: Some(200000), ..Default::default() })?;
-    // Index facts by snils + period and stats by snils + period.
-    let mut facts_by_key: HashMap<(String, String), (Option<String>, Option<String>, Option<String>)> = HashMap::new();
-    let mut stats_by_key: HashMap<(String, String), (Option<String>, Option<String>, Vec<RelatedPerson>, Option<String>)> = HashMap::new();
-    let mut facts_dup: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-    let mut stats_dup: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
-    for r in &rows {
-        let snils = r.snils.clone().unwrap_or_default();
-        let from = r.periods.first().map(|p| p.date_from.clone()).unwrap_or_default();
-        let to = r.periods.first().and_then(|p| p.date_to.clone()).unwrap_or_default();
-        let k = (snils.clone(), format!("{from}|{to}"));
-        if r.source.as_deref() == Some("facts") {
-            if facts_by_key.insert(k.clone(), (r.form_code.clone(), r.onmsz_code.clone(), r.kmsz_code.clone())).is_some() {
-                facts_dup.insert(k);
-            }
-        } else if r.source.as_deref() == Some("stats") {
-            if stats_by_key.insert(k.clone(), (r.last_name.clone(), r.first_name.clone(), r.related.clone(), r.amount_equiv.clone())).is_some() {
-                stats_dup.insert(k);
+
+    // Split ФИО before building cross-source indexes: reports carry the only ФИО.
+    for r in rows.iter_mut() {
+        if r.last_name.is_none() || r.first_name.is_none() {
+            if let Some(raw) = r.fio_raw.as_deref().filter(|s| !s.trim().is_empty()) {
+                let (l, f, m) = split_fio(raw);
+                if r.last_name.is_none() { r.last_name = l; }
+                if r.first_name.is_none() { r.first_name = f; }
+                if r.middle_name.is_none() { r.middle_name = m; }
             }
         }
     }
+
+    // Cross-source indexes: SNILS + period, and SNILS + period + amount.
+    let mut facts3: HashMap<K3, FactVal> = HashMap::new();
+    let mut facts4: HashMap<K4, FactVal> = HashMap::new();
+    let mut stats3: HashMap<K3, StatVal> = HashMap::new();
+    let mut stats4: HashMap<K4, StatVal> = HashMap::new();
+    let mut facts3_dup: HashSet<K3> = HashSet::new();
+    let mut facts4_dup: HashSet<K4> = HashSet::new();
+    let mut stats3_dup: HashSet<K3> = HashSet::new();
+    let mut stats4_dup: HashSet<K4> = HashSet::new();
+    for r in &rows {
+        let Some((k3, k4)) = period_keys(r) else { continue };
+        match r.source.as_deref() {
+            Some("facts") => {
+                let v = FactVal {
+                    form: r.form_code.clone(),
+                    onmsz: r.onmsz_code.clone(),
+                    kmsz: r.kmsz_code.clone(),
+                    lmsz_name: r.lmsz_name.clone(),
+                };
+                match facts3.get(&k3) {
+                    Some(old) if old == &v => {}
+                    Some(_) => { facts3_dup.insert(k3); }
+                    None => { facts3.insert(k3, v.clone()); }
+                }
+                if let Some(k4) = k4 {
+                    match facts4.get(&k4) {
+                        Some(old) if old == &v => {}
+                        Some(_) => { facts4_dup.insert(k4); }
+                        None => { facts4.insert(k4, v); }
+                    }
+                }
+            }
+            Some("stats") => {
+                let v = StatVal {
+                    last_name: r.last_name.clone(),
+                    first_name: r.first_name.clone(),
+                    middle_name: r.middle_name.clone(),
+                    related: r.related.clone(),
+                    equiv: r.amount_equiv.clone(),
+                    lmsz_code: r.lmsz_code.clone(),
+                    lmsz_name: r.lmsz_name.clone(),
+                };
+                match stats3.get(&k3) {
+                    Some(old) if old == &v => {}
+                    Some(_) => { stats3_dup.insert(k3); }
+                    None => { stats3.insert(k3, v.clone()); }
+                }
+                if let Some(k4) = k4 {
+                    match stats4.get(&k4) {
+                        Some(old) if old == &v => {}
+                        Some(_) => { stats4_dup.insert(k4); }
+                        None => { stats4.insert(k4, v); }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
     let organizations = super::dictionaries::list_organizations(db)?;
     let org_codes: HashMap<String, String> = organizations.iter().map(|o| {
         (o.id.clone(), o.ecp_onmsz_id.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| o.provider_id.clone()))
     }).collect();
+
     for r in rows.iter_mut() {
-        // Registry resolution by code or name.
-        let key = r.lmsz_code.as_deref().map(normalize_lmsz_code)
-            .or_else(|| r.lmsz_name.as_deref().map(|s| s.trim().to_lowercase()))
-            .unwrap_or_default();
-        if let Some(&i) = reg_idx.get(&key) {
+        let keys = period_keys(r);
+        if r.source.as_deref() == Some("stats") {
+            if let Some((k3, k4)) = keys.as_ref() {
+                let fv = k4.as_ref()
+                    .filter(|k| !facts4_dup.contains(*k))
+                    .and_then(|k| facts4.get(k))
+                    .or_else(|| if facts3_dup.contains(k3) { None } else { facts3.get(k3) });
+                if let Some(v) = fv {
+                    if r.form_code.is_none() { r.form_code = v.form.clone(); }
+                    if r.onmsz_code.is_none() { r.onmsz_code = v.onmsz.clone(); }
+                    if r.kmsz_code.is_none() { r.kmsz_code = v.kmsz.clone(); }
+                    if r.lmsz_name.is_none() { r.lmsz_name = v.lmsz_name.clone(); }
+                }
+            }
+        }
+        if r.source.as_deref() == Some("facts") {
+            if let Some((k3, k4)) = keys.as_ref() {
+                let sv = k4.as_ref()
+                    .filter(|k| !stats4_dup.contains(*k))
+                    .and_then(|k| stats4.get(k))
+                    .or_else(|| if stats3_dup.contains(k3) { None } else { stats3.get(k3) });
+                if let Some(v) = sv {
+                    if r.last_name.is_none() { r.last_name = v.last_name.clone(); }
+                    if r.first_name.is_none() { r.first_name = v.first_name.clone(); }
+                    if r.middle_name.is_none() { r.middle_name = v.middle_name.clone(); }
+                    if r.related.is_empty() && !v.related.is_empty() { r.related = v.related.clone(); }
+                    if r.amount_equiv.is_none() { r.amount_equiv = v.equiv.clone(); }
+                    if r.lmsz_code.is_none() { r.lmsz_code = v.lmsz_code.clone(); }
+                    if r.lmsz_name.is_none() { r.lmsz_name = v.lmsz_name.clone(); }
+                }
+            }
+        }
+
+        // Registry resolution by code/UUID, then normalized name/containment.
+        if let Some(i) = resolve_registry(&registry, &reg_idx, r.lmsz_code.as_deref(), r.lmsz_name.as_deref()) {
             let e = &registry[i];
             if r.local_measure_uuid.is_none() { r.local_measure_uuid = e.lmsz_uuid.clone(); }
             if r.local_measure_code.is_none() { r.local_measure_code = e.lmsz_code.clone(); }
             if r.local_category_uuid.is_none() { r.local_category_uuid = e.category_uuid.clone(); }
             if r.local_category_code.is_none() { r.local_category_code = e.category_code.clone(); }
             if r.lmsz_code.is_none() { r.lmsz_code = e.lmsz_code.clone(); }
+            if r.lmsz_name.is_none() { r.lmsz_name = e.lmsz_name.clone(); }
         }
-        // Cross-fill from the other source.
-        let snils = r.snils.clone().unwrap_or_default();
-        let from = r.periods.first().map(|p| p.date_from.clone()).unwrap_or_default();
-        let to = r.periods.first().and_then(|p| p.date_to.clone()).unwrap_or_default();
-        let k = (snils.clone(), format!("{from}|{to}"));
-        if r.source.as_deref() == Some("stats") {
-            if !facts_dup.contains(&k) { if let Some((form, onmsz, kmsz)) = facts_by_key.get(&k) {
-                if r.form_code.is_none() { r.form_code = form.clone(); }
-                if r.onmsz_code.is_none() { r.onmsz_code = onmsz.clone(); }
-                if r.kmsz_code.is_none() { r.kmsz_code = kmsz.clone(); }
-            } }
-        }
-        if r.source.as_deref() == Some("facts") {
-            if !stats_dup.contains(&k) { if let Some((last, first, related, equiv)) = stats_by_key.get(&k) {
-                if r.last_name.is_none() { r.last_name = last.clone(); }
-                if r.first_name.is_none() { r.first_name = first.clone(); }
-                if r.related.is_empty() && !related.is_empty() { r.related = related.clone(); }
-                if r.amount_equiv.is_none() { r.amount_equiv = equiv.clone(); }
-            } }
-        }
-        // FIO from raw if still empty.
-        if (r.last_name.is_none() || r.first_name.is_none()) && r.fio_raw.is_some() {
-            let (l, f, m) = split_fio(r.fio_raw.as_deref().unwrap_or(""));
-            if r.last_name.is_none() { r.last_name = l; }
-            if r.first_name.is_none() { r.first_name = f; }
-            if r.middle_name.is_none() { r.middle_name = m; }
-        }
-        // Organization by ONMSZ code.
         if r.organization_id.is_none() {
             if let Some(code) = r.onmsz_code.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
-                if let Some(o) = organizations.iter().find(|o| o.ecp_onmsz_id.as_deref() == Some(code) || o.provider_id == code) {
+                if let Some(o) = organizations.iter().find(|o| (o.ecp_onmsz_id.as_deref() == Some(code) || o.provider_id == code)) {
                     r.organization_id = Some(o.id.clone());
                 }
             }
         }
-        // Unit default by form.
         if r.unit_code.is_none() {
             r.unit_code = match r.form_code.as_deref() {
                 Some("1") => Some("383".into()),
@@ -847,15 +1041,30 @@ pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<Hi
                 _ => None,
             };
         }
-        recalc(r);
     }
 
-    // Grouping.
+    // Drop everything before the historical window start.
+    for r in rows.iter_mut() {
+        r.periods.retain(|p| p.date_from.trim() >= HIST_START);
+    }
+    let before = rows.len();
+    rows.retain(|r| !r.periods.is_empty());
+    let filtered = before - rows.len();
+
+    // Group by SNILS + ОНМСЗ + measure: one historical assignment per measure.
     let mut groups: BTreeMap<String, Vec<HistRow>> = BTreeMap::new();
     if opts.group {
         for r in rows {
-            let lmsz = r.lmsz_code.as_deref().or(r.lmsz_name.as_deref()).unwrap_or("");
-            let key = format!("{}|{}|{}", r.snils.as_deref().unwrap_or(""), lmsz.trim().to_lowercase(), r.decision_date.as_deref().unwrap_or(""));
+            let measure = r.lmsz_code.as_deref().or(r.lmsz_name.as_deref()).map(norm_text).unwrap_or_default();
+            // A resolved LMSZ code is unique, so it alone identifies the measure;
+            // otherwise fall back to ОНМСЗ + normalized name.
+            let key = if measure.is_empty() {
+                format!("u|{}", r.id)
+            } else if r.lmsz_code.is_some() {
+                format!("{}|{}", r.snils.as_deref().unwrap_or(""), measure)
+            } else {
+                format!("{}|{}|{}", r.snils.as_deref().unwrap_or(""), r.organization_id.as_deref().unwrap_or(""), measure)
+            };
             groups.entry(key).or_default().push(r);
         }
     } else {
@@ -873,55 +1082,70 @@ pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<Hi
         let mut base = members[0].clone();
         base.group_key = gkey.clone();
         base.seq = seq;
-        // merge periods
+        base.error_text = None;
+
+        // Earliest decision date: facts/stats may carry different dates.
+        let mut dates: Vec<String> = members.iter()
+            .filter_map(|m| m.decision_date.clone().filter(|s| !s.trim().is_empty()))
+            .collect();
+        dates.sort();
+        dates.dedup();
+        if dates.len() > 1 {
+            messages.push(format!("{}: объединены даты решений {}", base.snils.clone().unwrap_or_default(), dates.join(", ")));
+        }
+        if let Some(d) = dates.first() { base.decision_date = Some(d.clone()); }
+
+        // Merge periods (dedupe identical; extend open dates).
         let mut periods: Vec<Period> = Vec::new();
+        let mut period_warn: Option<String> = None;
         for m in &members {
-            for p in &m.periods {
-                if let Some(existing) = periods.iter_mut().find(|x| x.date_from == p.date_from && x.date_to == p.date_to) {
-                    if opt(&existing.amount).is_none() { existing.amount = p.amount.clone(); }
-                    else if opt(&p.amount).is_some() && existing.amount != p.amount {
-                        messages.push(format!("{}: разные суммы за один период — проверьте", m.id));
-                    }
-                    if opt(&existing.monetary_equivalent).is_none() { existing.monetary_equivalent = p.monetary_equivalent.clone(); }
-                } else {
-                    periods.push(p.clone());
-                }
-            }
-            for f in ["organization_id", "kmsz_code", "form_code", "local_measure_uuid", "local_category_uuid"] {
-                let (a, b) = match f {
-                    "organization_id" => (&base.organization_id, &m.organization_id),
-                    "kmsz_code" => (&base.kmsz_code, &m.kmsz_code),
-                    "form_code" => (&base.form_code, &m.form_code),
-                    "local_measure_uuid" => (&base.local_measure_uuid, &m.local_measure_uuid),
-                    _ => (&base.local_category_uuid, &m.local_category_uuid),
-                };
-                if blank(a) && opt(b).is_some() {
-                    match f {
-                        "organization_id" => base.organization_id = m.organization_id.clone(),
-                        "kmsz_code" => base.kmsz_code = m.kmsz_code.clone(),
-                        "form_code" => base.form_code = m.form_code.clone(),
-                        "local_measure_uuid" => base.local_measure_uuid = m.local_measure_uuid.clone(),
-                        _ => base.local_category_uuid = m.local_category_uuid.clone(),
-                    }
-                } else if opt(a).is_some() && opt(b).is_some() && a != b {
-                    base.error_text = Some(format!("{} не совпадает в строках группы — проверьте", f));
-                }
-            }
-            if blank(&base.last_name) { base.last_name = m.last_name.clone(); }
-            if blank(&base.first_name) { base.first_name = m.first_name.clone(); }
-            if blank(&base.middle_name) { base.middle_name = m.middle_name.clone(); }
-            if blank(&base.fio_raw) { base.fio_raw = m.fio_raw.clone(); }
-            if blank(&base.birth_date) { base.birth_date = m.birth_date.clone(); }
-            if base.related.is_empty() && !m.related.is_empty() { base.related = m.related.clone(); }
-            if base.lmsz_code.is_none() { base.lmsz_code = m.lmsz_code.clone(); }
-            if base.local_measure_code.is_none() { base.local_measure_code = m.local_measure_code.clone(); }
-            if base.local_category_code.is_none() { base.local_category_code = m.local_category_code.clone(); }
+            for p in &m.periods { merge_period(&mut periods, p, &mut period_warn); }
         }
         periods.sort_by(|a, b| a.date_from.cmp(&b.date_from));
+
+        // Detect conflicting reference fields before filling.
+        let mut conflicts: Vec<&str> = Vec::new();
+        for m in &members {
+            for (name, a, b) in [
+                ("ОНМСЗ", &base.organization_id, &m.organization_id),
+                ("КодМСЗ", &base.kmsz_code, &m.kmsz_code),
+                ("форма", &base.form_code, &m.form_code),
+                ("ЛМСЗ UUID", &base.local_measure_uuid, &m.local_measure_uuid),
+                ("категория UUID", &base.local_category_uuid, &m.local_category_uuid),
+            ] {
+                if opt(a).is_some() && opt(b).is_some() && a != b && !conflicts.contains(&name) {
+                    conflicts.push(name);
+                }
+            }
+            fill_opt(&mut base.organization_id, &m.organization_id);
+            fill_opt(&mut base.kmsz_code, &m.kmsz_code);
+            fill_opt(&mut base.lmsz_code, &m.lmsz_code);
+            fill_opt(&mut base.lmsz_name, &m.lmsz_name);
+            fill_opt(&mut base.onmsz_code, &m.onmsz_code);
+            fill_opt(&mut base.local_measure_uuid, &m.local_measure_uuid);
+            fill_opt(&mut base.local_measure_code, &m.local_measure_code);
+            fill_opt(&mut base.local_category_uuid, &m.local_category_uuid);
+            fill_opt(&mut base.local_category_code, &m.local_category_code);
+            fill_opt(&mut base.form_code, &m.form_code);
+            fill_opt(&mut base.periodicity_code, &m.periodicity_code);
+            fill_opt(&mut base.financing_code, &m.financing_code);
+            fill_opt(&mut base.basis_code, &m.basis_code);
+            fill_opt(&mut base.unit_code, &m.unit_code);
+            fill_opt(&mut base.last_name, &m.last_name);
+            fill_opt(&mut base.first_name, &m.first_name);
+            fill_opt(&mut base.middle_name, &m.middle_name);
+            fill_opt(&mut base.fio_raw, &m.fio_raw);
+            fill_opt(&mut base.birth_date, &m.birth_date);
+            fill_opt(&mut base.amount_equiv, &m.amount_equiv);
+            if base.related.is_empty() && !m.related.is_empty() { base.related = m.related.clone(); }
+        }
+        let mut issues: Vec<String> = Vec::new();
+        if let Some(w) = period_warn { issues.push(w); }
+        if !conflicts.is_empty() { issues.push(format!("не совпадает в группе: {}", conflicts.join(", "))); }
+        if !issues.is_empty() { base.error_text = Some(issues.join("; ")); }
         base.periods = periods;
         base.seq = seq;
 
-        // Generate decision number.
         if opts.generate_numbers && blank(&base.decision_number) {
             let pat = opts.number_pattern.as_deref().unwrap_or("HIST-{org_code}-{batch}-{seq:6}");
             let code = base.organization_id.as_deref().and_then(|id| org_codes.get(id).cloned()).unwrap_or_else(|| "X".into());
@@ -932,7 +1156,6 @@ pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<Hi
         recalc(&mut base);
         out.push(base.clone());
 
-        // Termination decision for closed measures (period ended before 15.12.2026).
         if opts.include_terminations {
             let max_to = base.periods.iter().filter_map(|p| p.date_to.clone()).max();
             if let Some(to) = max_to {
@@ -981,6 +1204,7 @@ pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<Hi
     Ok(HistEnrichSummary {
         batch_id: batch_id.to_string(),
         rows: out.len(),
+        filtered,
         assignments: out.len() - terminations,
         terminations,
         ready,

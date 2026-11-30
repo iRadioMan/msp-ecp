@@ -70,7 +70,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
         batchId,
         options: { group: true, generateNumbers: true, includeTerminations: true, numberPattern: null },
       });
-      message.success(`Строк: ${r.rows}, назначений: ${r.assignments}, прекращений: ${r.terminations}; готово: ${r.ready}, требуют данных: ${r.needsData}`);
+      message.success(`Строк: ${r.rows}, отфильтровано до 2023: ${r.filtered ?? 0}, назначений: ${r.assignments}, прекращений: ${r.terminations}; готово: ${r.ready}, требуют данных: ${r.needsData}`);
       if (r.messages?.length) message.warning(r.messages.slice(0, 5).join("; "));
       refresh();
     } catch (e) { message.error(errMsg(e)); }
@@ -140,7 +140,7 @@ export default function HistoricalImportPage({ info }: { info: AppInfo }) {
       <Alert
         type="warning" showIcon
         message="Исторический импорт — отдельный контур. Он не создаёт обычные решения/факты и не смешивается с текущими мерами."
-        description="Порядок: загрузите реестр ЛМСЗ и выгрузки → автогенерация → заполните недостающие поля → экспортируйте исторические решения CSV (не более 10 000 записей в пакете). Факты за 2023–30.11.2026 по методичке не требуются: исторические данные идут решениями, факты — с 01.12.2026."
+        description="Порядок: загрузите реестр ЛМСЗ и выгрузки → автогенерация → заполните недостающие поля → экспортируйте исторические решения CSV (не более 10 000 записей в пакете). Записи с датой начала до 01.01.2023 отбрасываются; дубли (СНИЛС+мера+период+сумма) объединяются; ФИО подтягивается из отчётов, поля ЛМСЗ — из реестра. Факты за 2023–30.11.2026 по методичке не требуются: исторические данные идут решениями."
       />
 
       <Space wrap>
