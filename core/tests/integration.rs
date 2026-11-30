@@ -598,3 +598,19 @@ fn migration_from_v1_adds_historical_tables() {
     let v: String = conn.query_row("SELECT value FROM settings WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
     assert_eq!(v, "2");
 }
+
+#[test]
+fn historical_registry_import_accepts_cp1251() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let b = historical::create_batch(&db).unwrap();
+    let text = "Идентификатор ЛМСЗ;Код ЛМСЗ;Наименование ЛМСЗ;КБК;Идентификатор локальной категории;Код локальной категории;Наименование локальной категории;Идентификаторы предыдущих версий ЛМСЗ;Дата начала действия ЛМСЗ;Дата окончания действия ЛМСЗ\n6529e60b-deae-4064-aaf3-8f38b69fcf1b;2201542200072;Питание школьников;0;fd1513e3-f8d8-4f0e-8521-989de4ba2415;2201542200072146001;Школьники;;01.01.2023;\n";
+    let bytes = encoding_rs::WINDOWS_1251.encode(text).0.into_owned();
+    assert!(std::str::from_utf8(&bytes).is_err(), "sample must be non-UTF-8");
+    let path = tmp.path().join("registry-1251.csv");
+    std::fs::write(&path, &bytes).unwrap();
+    let r = historical::import_file(&db, &b.id, "registry", &path).unwrap();
+    assert_eq!(r.imported, 1);
+    let all = historical::list_batches(&db).unwrap();
+    assert_eq!(all.len(), 1);
+}
