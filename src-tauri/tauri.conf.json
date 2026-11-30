@@ -31,8 +31,5 @@
     "windows": {
       "webviewInstallMode": { "type": "offlineInstaller" }
     }
-  },
-  "plugins": {
-    "single-instance": {}
   }
 }

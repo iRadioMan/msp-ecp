@@ -53,10 +53,9 @@ fn maybe_backup(db: &Db) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut builder = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+    let mut builder = tauri::Builder::default();
 
+    // Tauri requires the single-instance plugin to be registered first.
     if !cfg!(debug_assertions) {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             if let Some(w) = app.get_webview_window("main") {
@@ -65,6 +64,9 @@ pub fn run() {
             }
         }));
     }
+    builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init());
 
     builder
         .setup(|app| {
