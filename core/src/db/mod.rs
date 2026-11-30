@@ -8,7 +8,7 @@ use rusqlite_migration::{Migrations, M};
 
 use crate::error::{AppError, AppResult};
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 2;
+pub const CURRENT_SCHEMA_VERSION: i64 = 3;
 
 /// RFC3339 UTC with milliseconds, e.g. `2026-09-01T10:00:00.000Z`.
 pub fn now_utc() -> String {
@@ -73,6 +73,7 @@ impl Db {
         Migrations::new(vec![
             M::up(include_str!("../../migrations/001_init.sql")),
             M::up(include_str!("../../migrations/002_historical.sql")),
+            M::up(include_str!("../../migrations/003_hist_source_file.sql")),
         ])
     }
 

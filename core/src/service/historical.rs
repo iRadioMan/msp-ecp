@@ -19,7 +19,7 @@ use super::common::require_central;
 use super::dictionaries::get_organization;
 use super::exports::csv_options;
 
-const COLS: &str = "id,batch_id,group_key,seq,source,snils,last_name,first_name,middle_name,fio_raw,birth_date,lmsz_code,lmsz_name,local_measure_uuid,local_measure_code,local_category_uuid,local_category_code,kmsz_code,onmsz_code,organization_id,form_code,periodicity_code,financing_code,basis_code,unit_code,decision_number,decision_date,doc_type_code,action_type_code,external_measure_id,periods_json,related_json,extra_json,amount_equiv,source_fact_uuid,source_package_uuid,status,missing_json,error_text,created_at,updated_at";
+const COLS: &str = "id,batch_id,group_key,seq,source,snils,last_name,first_name,middle_name,fio_raw,birth_date,lmsz_code,lmsz_name,local_measure_uuid,local_measure_code,local_category_uuid,local_category_code,kmsz_code,onmsz_code,organization_id,form_code,periodicity_code,financing_code,basis_code,unit_code,decision_number,decision_date,doc_type_code,action_type_code,external_measure_id,periods_json,related_json,extra_json,amount_equiv,source_fact_uuid,source_package_uuid,status,missing_json,error_text,created_at,updated_at,source_file";
 
 const HIST_END: &str = "2026-12-15";
 const HIST_START: &str = "2023-01-01";
@@ -85,6 +85,7 @@ pub struct HistRow {
     pub error_text: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    pub source_file: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -310,7 +311,17 @@ fn cell(row: &[String], idx: Option<usize>) -> Option<String> {
 }
 
 fn date_cell(row: &[String], idx: Option<usize>) -> Option<String> {
-    cell(row, idx).map(|s| parse_date_str(&s).unwrap_or(s))
+    cell(row, idx).and_then(|s| {
+        let t = s.trim();
+        if t.is_empty()
+            || t == "0"
+            || (t.chars().all(|c| c == '0' || c == '-' || c == '.') && t.chars().any(|c| c == '0'))
+        {
+            None
+        } else {
+            parse_date_str(t).or(Some(t.to_string()))
+        }
+    })
 }
 
 fn num_cell(row: &[String], idx: Option<usize>) -> Option<String> {
@@ -458,7 +469,11 @@ fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<Hi
     let rows = parse_source(path, kind)?;
     let now = now_utc();
     let conn = db.pool.get()?;
-    conn.execute("DELETE FROM hist_rows WHERE batch_id=?1 AND source=?2", params![batch_id, kind])?;
+    let file_label = path.to_string_lossy().to_string();
+    conn.execute(
+        "DELETE FROM hist_rows WHERE batch_id=?1 AND source=?2 AND source_file=?3",
+        params![batch_id, kind, file_label],
+    )?;
     let mut imported = 0usize;
     let mut skipped = 0usize;
     let mut with_fio = 0usize;
@@ -493,8 +508,8 @@ fn import_rows(db: &Db, batch_id: &str, path: &Path, kind: &str) -> AppResult<Hi
         };
         let related_json = serde_json::to_string(&related)?;
         conn.execute(
-            "INSERT INTO hist_rows(id,batch_id,group_key,seq,source,snils,fio_raw,lmsz_code,lmsz_name,kmsz_code,onmsz_code,form_code,decision_date,periods_json,related_json,amount_equiv,source_fact_uuid,source_package_uuid,doc_type_code,action_type_code,status,missing_json,extra_json,created_at,updated_at) VALUES(?1,?2,?1,0,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'3','1','needs_data','[]','{}',?17,?17)",
-            params![id, batch_id, row.source, row.snils, row.fio, row.lmsz_code, row.lmsz_name, row.kmsz, row.onmsz, row.form, row.decision_date, period_json, related_json, row.equiv, row.fact_uuid, row.package_uuid, now],
+            "INSERT INTO hist_rows(id,batch_id,group_key,seq,source,snils,fio_raw,lmsz_code,lmsz_name,kmsz_code,onmsz_code,form_code,decision_date,periods_json,related_json,amount_equiv,source_fact_uuid,source_package_uuid,doc_type_code,action_type_code,status,missing_json,extra_json,created_at,updated_at,source_file) VALUES(?1,?2,?1,0,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'3','1','needs_data','[]','{}',?17,?17,?18)",
+            params![id, batch_id, row.source, row.snils, row.fio, row.lmsz_code, row.lmsz_name, row.kmsz, row.onmsz, row.form, row.decision_date, period_json, related_json, row.equiv, row.fact_uuid, row.package_uuid, now, file_label],
         )?;
         imported += 1;
     }
@@ -564,6 +579,7 @@ fn map_row(r: &Row) -> rusqlite::Result<HistRow> {
         status: r.get(36)?,
         missing: serde_json::from_str(&mj).unwrap_or_default(),
         error_text: r.get(38)?, created_at: r.get(39)?, updated_at: r.get(40)?,
+        source_file: r.get(41)?,
     })
 }
 
@@ -867,6 +883,21 @@ fn resolve_registry(entries: &[RegistryEntry], idx: &HashMap<String, usize>, cod
         let k = norm_code(c);
         if !k.is_empty() {
             if let Some(&i) = idx.get(&k) { return Some(i); }
+            // The statistics report may carry a short local code (e.g. 0465)
+            // while the registry uses the full 13-digit LMSZ code.
+            if (3..=6).contains(&k.len()) {
+                let mut found: Option<usize> = None;
+                let mut count = 0usize;
+                for (i, e) in entries.iter().enumerate() {
+                    if let Some(ec) = e.lmsz_code.as_deref().map(norm_code) {
+                        if ec.len() > k.len() && ec.ends_with(&k) {
+                            count += 1;
+                            found = Some(i);
+                        }
+                    }
+                }
+                if count == 1 { return found; }
+            }
         }
     }
     if let Some(n) = name {
@@ -1255,8 +1286,8 @@ pub fn enrich(db: &Db, batch_id: &str, opts: &HistEnrichOptions) -> AppResult<Hi
         r.updated_at = now.clone();
         if r.id.is_empty() { r.id = new_id().to_string(); }
         tx.execute(
-            "INSERT INTO hist_rows(id,batch_id,group_key,seq,source,snils,last_name,first_name,middle_name,fio_raw,birth_date,lmsz_code,lmsz_name,local_measure_uuid,local_measure_code,local_category_uuid,local_category_code,kmsz_code,onmsz_code,organization_id,form_code,periodicity_code,financing_code,basis_code,unit_code,decision_number,decision_date,doc_type_code,action_type_code,external_measure_id,periods_json,related_json,extra_json,amount_equiv,source_fact_uuid,source_package_uuid,status,missing_json,error_text,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41)",
-            params![r.id, r.batch_id, r.group_key, r.seq, r.source, r.snils, r.last_name, r.first_name, r.middle_name, r.fio_raw, r.birth_date, r.lmsz_code, r.lmsz_name, r.local_measure_uuid, r.local_measure_code, r.local_category_uuid, r.local_category_code, r.kmsz_code, r.onmsz_code, r.organization_id, r.form_code, r.periodicity_code, r.financing_code, r.basis_code, r.unit_code, r.decision_number, r.decision_date, r.doc_type_code, r.action_type_code, r.external_measure_id, serde_json::to_string(&r.periods)?, serde_json::to_string(&r.related)?, serde_json::to_string(&r.extra)?, r.amount_equiv, r.source_fact_uuid, r.source_package_uuid, r.status, serde_json::to_string(&r.missing)?, r.error_text, r.created_at, r.updated_at],
+            "INSERT INTO hist_rows(id,batch_id,group_key,seq,source,snils,last_name,first_name,middle_name,fio_raw,birth_date,lmsz_code,lmsz_name,local_measure_uuid,local_measure_code,local_category_uuid,local_category_code,kmsz_code,onmsz_code,organization_id,form_code,periodicity_code,financing_code,basis_code,unit_code,decision_number,decision_date,doc_type_code,action_type_code,external_measure_id,periods_json,related_json,extra_json,amount_equiv,source_fact_uuid,source_package_uuid,status,missing_json,error_text,created_at,updated_at,source_file) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25,?26,?27,?28,?29,?30,?31,?32,?33,?34,?35,?36,?37,?38,?39,?40,?41,?42)",
+            params![r.id, r.batch_id, r.group_key, r.seq, r.source, r.snils, r.last_name, r.first_name, r.middle_name, r.fio_raw, r.birth_date, r.lmsz_code, r.lmsz_name, r.local_measure_uuid, r.local_measure_code, r.local_category_uuid, r.local_category_code, r.kmsz_code, r.onmsz_code, r.organization_id, r.form_code, r.periodicity_code, r.financing_code, r.basis_code, r.unit_code, r.decision_number, r.decision_date, r.doc_type_code, r.action_type_code, r.external_measure_id, serde_json::to_string(&r.periods)?, serde_json::to_string(&r.related)?, serde_json::to_string(&r.extra)?, r.amount_equiv, r.source_fact_uuid, r.source_package_uuid, r.status, serde_json::to_string(&r.missing)?, r.error_text, r.created_at, r.updated_at, r.source_file],
         )?;
     }
     tx.execute("UPDATE hist_batches SET status='generated' WHERE id=?1", [batch_id])?;

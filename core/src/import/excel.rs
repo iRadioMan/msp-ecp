@@ -69,7 +69,14 @@ fn excel_serial_to_date(serial: f64) -> Option<String> {
 pub fn parse_date_str(s: &str) -> Option<String> {
     let t = s.trim();
     if t.is_empty() { return None; }
-    for fmt in ["%d.%m.%Y", "%Y-%m-%d", "%d.%m.%Y %H:%M", "%d.%m.%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y"] {
+    // Reports use "0" / "00000000" for an absent date.
+    if t == "0" || (t.chars().all(|c| c == '0' || c == '-' || c == '.') && t.chars().any(|c| c == '0')) {
+        return None;
+    }
+    for fmt in [
+        "%d.%m.%Y", "%Y-%m-%d", "%Y%m%d", "%d.%m.%Y %H:%M", "%d.%m.%Y %H:%M:%S",
+        "%Y-%m-%d %H:%M:%S", "%Y%m%d %H:%M:%S", "%Y%m%d%H%M%S", "%d/%m/%Y",
+    ] {
         if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(t, fmt) {
             return Some(dt.date().format("%Y-%m-%d").to_string());
         }
@@ -141,4 +148,19 @@ pub fn norm_header(s: &str) -> String {
         .filter(|c| !c.is_whitespace() && *c != '_' && *c != '-')
         .flat_map(|c| c.to_lowercase())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_report_date_formats() {
+        assert_eq!(parse_date_str("20230515").as_deref(), Some("2023-05-15"));
+        assert_eq!(parse_date_str("15.05.2023").as_deref(), Some("2023-05-15"));
+        assert_eq!(parse_date_str("2023-05-15").as_deref(), Some("2023-05-15"));
+        assert_eq!(parse_date_str("0"), None);
+        assert_eq!(parse_date_str("00000000"), None);
+        assert_eq!(parse_date_str(""), None);
+    }
 }

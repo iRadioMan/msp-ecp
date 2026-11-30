@@ -596,7 +596,12 @@ fn migration_from_v1_adds_historical_tables() {
     ).unwrap();
     assert_eq!(n, 1, "hist_rows created by migration 002");
     let v: String = conn.query_row("SELECT value FROM settings WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, "2");
+    assert_eq!(v, "3");
+    let source_file: i64 = conn.query_row(
+        "SELECT count(*) FROM pragma_table_info('hist_rows') WHERE name='source_file'",
+        [], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(source_file, 1, "migration 003 adds source_file");
 }
 
 #[test]
@@ -756,4 +761,65 @@ fn historical_fio_from_separate_columns() {
     assert_eq!(row.last_name.as_deref(), Some("Иванова"));
     assert_eq!(row.first_name.as_deref(), Some("Ирина"));
     assert_eq!(row.middle_name.as_deref(), Some("Олеговна"));
+}
+
+#[test]
+fn historical_stats_yyyymmdd_zero_end_multiple_files_and_short_lmsz() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = setup(tmp.path());
+    let b = historical::create_batch(&db).unwrap();
+
+    // Registry uses full 13-digit codes; the report uses short 4-digit codes.
+    let reg = tmp.path().join("registry.csv");
+    std::fs::write(&reg, "Идентификатор ЛМСЗ;Код ЛМСЗ;Наименование ЛМСЗ;КБК;Идентификатор локальной категории;Код локальной категории;Наименование локальной категории;Идентификаторы предыдущих версий ЛМСЗ;Дата начала действия ЛМСЗ;Дата окончания действия ЛМСЗ\n11111111-1111-4111-8111-111111111111;2201542200465;Питание;0;22222222-2222-4222-8222-222222222222;2201542200465001;Школьники;;01.01.2023;\n33333333-3333-4333-8333-333333333333;2201542200758;Проезд;0;44444444-4444-4444-8444-444444444444;2201542200758001;Школьники;;01.01.2023;\n").unwrap();
+    historical::import_file(&db, &b.id, "registry", &reg).unwrap();
+
+    // Stats file 1: YYYYMMDD dates, end date "0" (indefinite), plus a 2022 row.
+    // Header uses just "ФИО" and the file is imported via the "facts" button.
+    let s1 = tmp.path().join("stats-0465.csv");
+    std::fs::write(&s1, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО;СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент\np;f;«Иванов, Иван, Иванович»;05008972040;0465;20230515;20230501;0;200.00;200.00\np;f;Старый Получатель;19907959551;0465;20221201;20221201;20221231;100.00;100.00\n").unwrap();
+    let r1 = historical::import_file(&db, &b.id, "facts", &s1).unwrap();
+    assert_eq!(r1.kind, "stats");
+    assert_eq!(r1.imported, 1);
+    assert_eq!(r1.skipped, 1, "2022 row is skipped");
+    assert_eq!(r1.with_fio, 1);
+
+    // Stats file 2: another LMSZ. It must NOT delete file 1's rows.
+    let s2 = tmp.path().join("stats-0758.csv");
+    std::fs::write(&s2, "Внешний UUID пакета;Внешний UUID факта назначения;ФИО получателя МСЗ(П);СНИЛС получателя МСЗ(П);Код ЛМСЗ;Дата решения;Дата начала;Дата окончания;Размер назначения;Сумма-эквивалент\np;f;Петров Пётр Петрович;05043301396;0758;20230902;20230902;20230930;1561.56;1561.56\n").unwrap();
+    let r2 = historical::import_file(&db, &b.id, "stats", &s2).unwrap();
+    assert_eq!(r2.imported, 1);
+    assert_eq!(r2.with_fio, 1);
+    assert_eq!(historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap().len(), 2, "both stats files kept");
+
+    // Re-importing the same file must not duplicate it.
+    let again = historical::import_file(&db, &b.id, "facts", &s1).unwrap();
+    assert_eq!(again.imported, 1);
+    assert_eq!(historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap().len(), 2, "idempotent per file");
+
+    let sum = historical::enrich(&db, &b.id, &historical::HistEnrichOptions {
+        group: true, generate_numbers: true, include_terminations: true, number_pattern: None,
+    }).unwrap();
+    // 2 assignments + 1 termination (0758 ends 30.09.2023); the "0" end is not a termination.
+    assert_eq!(sum.terminations, 1);
+    assert_eq!(sum.rows, 3);
+
+    let rows = historical::list_rows(&db, &b.id, &historical::HistFilter::default()).unwrap();
+    let a = rows.iter().find(|r| r.snils.as_deref() == Some("05008972040")).unwrap();
+    assert_eq!(a.last_name.as_deref(), Some("Иванов"));
+    assert_eq!(a.first_name.as_deref(), Some("Иван"));
+    assert_eq!(a.middle_name.as_deref(), Some("Иванович"));
+    assert_eq!(a.periods[0].date_from, "2023-05-01");
+    assert!(a.periods[0].date_to.is_none(), "0 means no end date");
+    assert_eq!(a.decision_date.as_deref(), Some("2023-05-15"));
+    // Short report code 0465 resolved to the full registry code by suffix.
+    assert_eq!(a.local_measure_code.as_deref(), Some("2201542200465"));
+    assert_eq!(a.local_measure_uuid.as_deref(), Some("11111111-1111-4111-8111-111111111111"));
+    assert_eq!(a.local_category_code.as_deref(), Some("2201542200465001"));
+
+    let b_row = rows.iter().find(|r| r.snils.as_deref() == Some("05043301396")).unwrap();
+    assert_eq!(b_row.periods[0].date_from, "2023-09-02");
+    assert_eq!(b_row.periods[0].date_to.as_deref(), Some("2023-09-30"));
+    assert_eq!(b_row.decision_date.as_deref(), Some("2023-09-02"));
+    assert_eq!(b_row.local_measure_code.as_deref(), Some("2201542200758"));
 }
