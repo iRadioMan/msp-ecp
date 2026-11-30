@@ -49,10 +49,14 @@ export default function FactsPage({ info }: { info: AppInfo }) {
         <Select placeholder="ОНМСЗ" allowClear style={{ width: 240 }} value={orgId} onChange={setOrgId} options={orgs.map((o) => ({ value: o.id, label: o.name }))} />
         <Input value={month} onChange={(e) => setMonth(e.target.value)} placeholder="ГГГГ-ММ" style={{ width: 120 }} />
         <Select placeholder="Статус" allowClear style={{ width: 140 }} value={status} onChange={setStatus} options={Object.entries(STATUS_LABEL).map(([v, l]) => ({ value: v, label: l }))} />
-        <Button type="primary" disabled={info.nodeRole !== "central"} onClick={() => { form.resetFields(); form.setFieldsValue({ month }); setGenOpen(true); }}>Сгенерировать из решений</Button>
-        <Button disabled={info.nodeRole !== "central"} onClick={() => { dupForm.resetFields(); dupForm.setFieldsValue({ target: month }); setDupOpen(true); }}>Дублировать месяц</Button>
-        <Button onClick={exportSelected}>Выгрузить выбранные</Button>
+        <Button type="primary" onClick={() => { form.resetFields(); form.setFieldsValue({ month }); setGenOpen(true); }}>Сгенерировать из решений</Button>
+        <Button onClick={() => { dupForm.resetFields(); dupForm.setFieldsValue({ target: month }); setDupOpen(true); }}>Дублировать месяц</Button>
+        <Button disabled={info.nodeRole !== "central"} onClick={exportSelected}>Выгрузить выбранные</Button>
       </Space>
+      {info.nodeRole !== "central" && (
+        <Alert style={{ marginBottom: 12 }} type="info" showIcon
+          message="Ввод и проверка фактов доступны на этом узле. Выгрузка в ЕЦП и импорт протоколов выполняются только на центральном узле." />
+      )}
       {msg && <Alert style={{ marginBottom: 12 }} type="info" showIcon closable message={msg} onClose={() => setMsg(undefined)} />}
       <Table rowKey="id" size="small" loading={isFetching} dataSource={data} pagination={{ pageSize: 25 }}
         rowSelection={{ selectedRowKeys: selected, onChange: setSelected }}

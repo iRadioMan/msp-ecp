@@ -412,3 +412,62 @@ fn app_info_includes_version() {
     assert!(!info.app_version.is_empty());
     assert_eq!(info.node_role, "central");
 }
+
+#[test]
+fn satellite_can_create_facts_and_return_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let central_dir = tmp.path().join("central");
+    let sat_dir = tmp.path().join("satellite");
+    std::fs::create_dir_all(&central_dir).unwrap();
+    std::fs::create_dir_all(&sat_dir).unwrap();
+
+    // Central: references + accepted decision with ECP measure id.
+    let central = setup(&central_dir);
+    let s = seed_reference(&central);
+    let cid = make_citizen(&central, "11223344595", "Иванова");
+    let did = make_decision(&central, &s, &cid, "12", "EXT-1", Some("ECP-777"));
+    accept_decision(&central, &did);
+    let pkg = sync_api::sync_export(&central, &central_dir, "test-pass", &[]).unwrap();
+
+    // Satellite: empty, imports the reference package.
+    let sat = Db::open(&sat_dir).unwrap();
+    settings_api::setup(&sat, "satellite", "5184", "22", Some("test-pass".into())).unwrap();
+    let pkg_path = PathBuf::from(&pkg.path);
+    assert!(sync_api::sync_preview(&sat, &pkg_path, "test-pass").unwrap().new > 0);
+    sync_api::sync_apply(&sat, &pkg_path, "test-pass").unwrap();
+    let d = decisions::get_decision(&sat, &did).unwrap();
+    assert_eq!(d.ecp_measure_id.as_deref(), Some("ECP-777"));
+    assert_eq!(d.workflow_status, "accepted");
+
+    // Satellite can enter a fact (it must NOT be central-only).
+    let f = facts::upsert_fact(&sat, &FactInput {
+        id: None,
+        organization_id: s.org_id.clone(),
+        decision_id: did.clone(),
+        doc_type_code: "15".into(),
+        fact_status_code: Some("5".into()),
+        amount: Some("1".into()),
+        unit_code: Some("796".into()),
+        fact_date: Some("2026-09-30".into()),
+        period_from: "2026-09-01".into(),
+        period_to: "2026-09-30".into(),
+        delivery: None,
+        provider: None,
+        reason_code: None,
+        reason_text: None,
+    }).expect("satellite must be able to create facts");
+    assert_eq!(f.workflow_status, "draft");
+
+    // But export to ECP stays central-only.
+    let err = exports::export_create(&sat, "facts", &[s.org_id.clone()], None, &tmp.path().join("sat-exp")).unwrap_err();
+    assert_eq!(err.code, "E_FORBIDDEN");
+
+    // Send facts back to central.
+    let back = sync_api::sync_export(&sat, &sat_dir, "test-pass", &[]).unwrap();
+    sync_api::sync_apply(&central, Path::new(&back.path), "test-pass").unwrap();
+    let central_facts = facts::list_facts(&central, &FactFilter {
+        organization_id: Some(s.org_id.clone()),
+        ..Default::default()
+    }).unwrap();
+    assert!(central_facts.iter().any(|x| x.decision_id == did && x.period_from == "2026-09-01"));
+}

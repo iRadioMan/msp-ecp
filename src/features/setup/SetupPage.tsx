@@ -28,11 +28,11 @@ export default function SetupPage({ info, onDone }: { info: AppInfo; onDone: () 
           showIcon
           style={{ marginBottom: 16 }}
           message="Выберите роль узла"
-          description="Центральный узел ведёт справочники, выгружает в ЕЦП и импортирует протоколы. Satellite только вводит граждан и решения; справочники он получает первым пакетом синхронизации."
+          description="Центральный узел ведёт справочники, выгружает в ЕЦП и импортирует протоколы. Satellite вводит граждан, решения и факты; справочники, ОНМСЗ, меры и профили он получает пакетами синхронизации. Выгрузка в ЕЦП и протоколы — только на центральном узле."
         />
         <Form form={form} layout="vertical" initialValues={{ role: "central" }}>
           <Form.Item name="role" label="Роль узла" rules={[{ required: true }]}>
-            <Select options={[{ value: "central", label: "Центральный узел" }, { value: "satellite", label: "Satellite (ввод граждан и решений)" }]} />
+            <Select options={[{ value: "central", label: "Центральный узел" }, { value: "satellite", label: "Satellite (ввод граждан, решений и фактов)" }]} />
           </Form.Item>
           <Space style={{ display: "flex" }} size="large">
             <Form.Item name="providerId" label="ПоставщикИнформации" rules={[{ required: true }]}>

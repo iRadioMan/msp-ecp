@@ -2835,7 +2835,7 @@ dependencies = [
 
 [[package]]
 name = "msp-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "age",
  "argon2",
@@ -2859,7 +2859,7 @@ dependencies = [
 
 [[package]]
 name = "msp-ecp"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "chrono",
  "msp-core",

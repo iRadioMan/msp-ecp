@@ -6,7 +6,6 @@ use crate::db::{now_utc, Db};
 use crate::domain::models::{Delivery, Fact, FactFilter, FactInput, Provider};
 use crate::error::{AppError, AppResult};
 
-use super::common::require_central;
 use super::decisions::get_decision;
 
 const COLS: &str = "id,organization_id,decision_id,recipient_id,doc_type_code,fact_status_code,ecp_measure_id,measure_code,amount,unit_code,fact_date,period_from,period_to,delivery_json,provider_json,reason_code,reason_text,revision,annulment_of_id,workflow_status,last_error,created_at,updated_at";
@@ -161,7 +160,6 @@ pub fn measure_status(db: &Db, external_measure_id: &str, as_of: NaiveDate) -> A
 // ---------------------------------------------------------------------------
 
 pub fn upsert_fact(db: &Db, input: &FactInput) -> AppResult<Fact> {
-    require_central(db)?;
     let decision = get_decision(db, &input.decision_id)?;
     if decision.doc_type_code != "3" {
         return Err(AppError::validation("Факт можно создать только на решение типа 3 (назначение)"));
@@ -199,7 +197,6 @@ pub fn upsert_fact(db: &Db, input: &FactInput) -> AppResult<Fact> {
 }
 
 pub fn delete_fact(db: &Db, id: &str) -> AppResult<()> {
-    require_central(db)?;
     let conn = db.pool.get()?;
     let status: String = conn.query_row("SELECT workflow_status FROM facts WHERE id=?1 AND deleted_at IS NULL", [id], |r| r.get(0))
         .map_err(|_| AppError::not_found("факт"))?;
@@ -247,7 +244,6 @@ fn fact_exists(conn: &rusqlite::Connection, decision_id: &str, from: &str, to: &
 
 /// Create draft type-15 facts for accepted type-3 decisions active in `month`.
 pub fn generate_from_decisions(db: &Db, org_id: &str, profile_id: Option<&str>, month: &str) -> AppResult<FactGenSummary> {
-    require_central(db)?;
     let (first, last) = month_bounds(month)?;
     let conn = db.pool.get()?;
     let mut sql = String::from("SELECT id, profile_id, recipient_id, measure_code, external_measure_id, periods_json FROM decisions WHERE deleted_at IS NULL AND workflow_status='accepted' AND doc_type_code='3' AND organization_id=?1");
@@ -317,7 +313,6 @@ pub fn generate_from_decisions(db: &Db, org_id: &str, profile_id: Option<&str>, 
 
 /// Duplicate accepted facts from `source_month` into `target_month`.
 pub fn duplicate_month(db: &Db, source_month: &str, target_month: &str, org_id: Option<&str>, profile_id: Option<&str>, include_exported: bool) -> AppResult<FactGenSummary> {
-    require_central(db)?;
     let (sfirst, slast) = month_bounds(source_month)?;
     let (tfirst, tlast) = month_bounds(target_month)?;
     let conn = db.pool.get()?;
@@ -389,7 +384,6 @@ pub fn add_missing(db: &Db, target_month: &str, org_id: &str, profile_id: Option
 
 /// Create a type-16 annulment draft for an accepted fact.
 pub fn create_annulment(db: &Db, fact_id: &str) -> AppResult<Fact> {
-    require_central(db)?;
     let orig = get_fact(db, fact_id)?;
     let conn = db.pool.get()?;
     let id = uuid::Uuid::now_v7().to_string();
