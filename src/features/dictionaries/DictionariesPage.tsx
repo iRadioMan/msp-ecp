@@ -14,8 +14,8 @@ export default function DictionariesPage({ info }: { info: AppInfo }) {
     <Tabs
       items={[
         { key: "org", label: "ОНМСЗ", children: <OrganizationsTab ro={readOnly(info)} /> },
-        { key: "measure", label: "Типовые меры", children: <MeasuresTab ro={readOnly(info)} /> },
-        { key: "profile", label: "Локальные профили", children: <ProfilesTab ro={readOnly(info)} /> },
+        { key: "measure", label: "Типовые МСЗ", children: <MeasuresTab ro={readOnly(info)} /> },
+        { key: "profile", label: "Локальные МСЗ", children: <ProfilesTab ro={readOnly(info)} /> },
         { key: "classifiers", label: "Классификаторы", children: <ClassifiersTab ro={readOnly(info)} /> },
       ]}
     />
@@ -87,14 +87,14 @@ function MeasuresTab({ ro }: { ro: boolean }) {
   const del = async (id: string) => { try { await api("delete_measure", { id }); qc.invalidateQueries({ queryKey: ["measures"] }); } catch (e) { message.error(errMsg(e)); } };
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}><Button type="primary" disabled={ro} onClick={() => openModal()}>Добавить меру</Button></Space>
+      <Space style={{ marginBottom: 12 }}><Button type="primary" disabled={ro} onClick={() => openModal()}>Добавить МСЗ</Button></Space>
       <Table rowKey="id" size="small" dataSource={data} columns={[
         { title: "КодМСЗ", dataIndex: "code", width: 120 },
         { title: "Наименование", dataIndex: "name" },
         { title: "ОКЕИ", dataIndex: "defaultUnitCode", width: 90 },
         { title: "Действия", width: 160, render: (_: any, r: Measure) => (<Space><Button size="small" disabled={ro} onClick={() => openModal(r)}>Изменить</Button><Popconfirm title="Удалить?" onConfirm={() => del(r.id)}><Button size="small" danger disabled={ro}>Удалить</Button></Popconfirm></Space>) },
       ]} />
-      <Modal width={760} open={open} title="Типовая мера" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
+      <Modal width={760} open={open} title="Типовая МСЗ" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
         <Form form={form} layout="vertical">
           <Space size="large" wrap><Form.Item name="code" label="КодМСЗ" rules={[{ required: true }]}><Input /></Form.Item></Space>
           <Form.Item name="name" label="Наименование" rules={[{ required: true }]}><Input /></Form.Item>
@@ -126,7 +126,7 @@ function ProfilesTab({ ro }: { ro: boolean }) {
   const orgName = (id: string) => orgs.find((o) => o.id === id)?.name ?? id;
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}><Button type="primary" disabled={ro} onClick={() => openModal()}>Добавить профиль</Button></Space>
+      <Space style={{ marginBottom: 12 }}><Button type="primary" disabled={ro} onClick={() => openModal()}>Добавить МСЗ</Button></Space>
       <Table rowKey="id" size="small" dataSource={data} columns={[
         { title: "Название", dataIndex: "name" },
         { title: "ОНМСЗ", dataIndex: "organizationId", render: (v: string) => orgName(v) },
@@ -134,11 +134,11 @@ function ProfilesTab({ ro }: { ro: boolean }) {
         { title: "Категория", dataIndex: "localCategoryCode", width: 180 },
         { title: "Действия", width: 160, render: (_: any, r: Profile) => (<Space><Button size="small" disabled={ro} onClick={() => openModal(r)}>Изменить</Button><Popconfirm title="Удалить?" onConfirm={() => del(r.id)}><Button size="small" danger disabled={ro}>Удалить</Button></Popconfirm></Space>) },
       ]} />
-      <Modal width={840} open={open} title="Локальный профиль" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
+      <Modal width={840} open={open} title="Локальная МСЗ" onOk={save} onCancel={() => setOpen(false)} okText="Сохранить" cancelText="Отмена">
         <Form form={form} layout="vertical">
           <Space size="large" wrap>
             <Form.Item name="organizationId" label="ОНМСЗ" rules={[{ required: true }]}><Select style={{ width: 260 }} options={orgs.map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>
-            <Form.Item name="measureId" label="Типовая мера" rules={[{ required: true }]}><Select style={{ width: 260 }} options={measures.map((m) => ({ value: m.id, label: `${m.code} ${m.name}` }))} /></Form.Item>
+            <Form.Item name="measureId" label="Типовая МСЗ" rules={[{ required: true }]}><Select style={{ width: 260 }} options={measures.map((m) => ({ value: m.id, label: `${m.code} ${m.name}` }))} /></Form.Item>
           </Space>
           <Form.Item name="name" label="Название" rules={[{ required: true }]}><Input /></Form.Item>
           <Space size="large" wrap>

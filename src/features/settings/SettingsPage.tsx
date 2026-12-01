@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, Descriptions, Button, Space, Input, Select, message, Table, Typography } from "antd";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { api, errMsg } from "../../api/client";
 import type { AppInfo } from "../../api/types";
 
@@ -16,6 +15,13 @@ export default function SettingsPage({ info }: { info: AppInfo }) {
     catch (e) { message.error(errMsg(e)); }
   };
   const backup = async () => { try { const p = await api("backup_now"); message.success("Резервная копия: " + p); } catch (e) { message.error(errMsg(e)); } };
+  const openDataDir = async (sub: string) => {
+    try {
+      await api("open_data_folder", { sub });
+    } catch (e) {
+      message.error(errMsg(e));
+    }
+  };
 
   const rows = Object.entries(data).filter(([k]) => k !== "passphrase_verifier").sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => ({ key: k, value: v }));
 
@@ -38,9 +44,9 @@ export default function SettingsPage({ info }: { info: AppInfo }) {
         </Descriptions>
         <Space style={{ marginTop: 12 }}>
           <Button onClick={backup}>Создать резервную копию</Button>
-          <Button onClick={() => openPath(info.dataDir + "/backups")}>Открыть папку копий</Button>
-          <Button onClick={() => openPath(info.dataDir + "/logs")}>Открыть журнал</Button>
-          <Button onClick={() => openPath(info.dataDir + "/exports")}>Открыть папку выгрузок</Button>
+          <Button onClick={() => openDataDir("backups")}>Открыть папку копий</Button>
+          <Button onClick={() => openDataDir("logs")}>Открыть журнал</Button>
+          <Button onClick={() => openDataDir("exports")}>Открыть папку выгрузок</Button>
         </Space>
       </Card>
       <Card title="Параметры">

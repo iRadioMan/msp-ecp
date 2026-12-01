@@ -88,6 +88,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_setting,
             commands::app_info,
+            commands::open_data_folder,
             commands::setup_first_run,
             commands::verify_passphrase_cmd,
             commands::backup_now,

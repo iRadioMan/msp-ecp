@@ -32,6 +32,27 @@ pub fn app_info(state: State<'_, AppState>) -> AppResult<service::settings_api::
 }
 
 #[tauri::command]
+pub fn open_data_folder(state: State<'_, AppState>, sub: String) -> AppResult<()> {
+    let sub = match sub.as_str() {
+        "backups" => "backups",
+        "logs" => "logs",
+        "exports" => "exports",
+        _ => return Err(msp_core::error::AppError::new("E_PATH", "Недопустимая папка")),
+    };
+    let path = state.db.data_dir.join(sub);
+    if !path.exists() {
+        std::fs::create_dir_all(&path)?;
+    }
+    #[cfg(target_os = "windows")]
+    std::process::Command::new("explorer").arg(&path).spawn()?;
+    #[cfg(target_os = "macos")]
+    std::process::Command::new("open").arg(&path).spawn()?;
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    std::process::Command::new("xdg-open").arg(&path).spawn()?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn setup_first_run(
     state: State<'_, AppState>,
     role: String,

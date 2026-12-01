@@ -24,13 +24,31 @@ export default function AppLayout({ info, children }: { info: AppInfo; children:
   const items = info.nodeRole === "central" ? allItems : allItems.filter((i) => i.key !== "/history");
   const selected = items.find((i) => loc.pathname.startsWith(i.key))?.key ?? "/decisions";
   return (
-    <Layout style={{ minHeight: "100vh" }}>
-      <Sider theme="light" width={260} style={{ borderRight: "1px solid #f0f0f0" }}>
-        <div style={{ padding: 16, fontWeight: 600, fontSize: 16 }}>МСП-Экспорт</div>
-        <Menu mode="inline" selectedKeys={[selected]} items={items} onClick={(e) => nav(e.key)} />
+    <Layout style={{ height: "100vh", overflow: "hidden" }}>
+      <Sider
+        theme="light"
+        width={260}
+        style={{ height: "100vh", borderRight: "1px solid #f0f0f0", overflow: "hidden" }}
+      >
+        <div style={{ height: "100%", display: "flex", flexDirection: "column" }}>
+          <div style={{ padding: 16, fontWeight: 600, fontSize: 16, flex: "0 0 auto" }}>МСП-Экспорт</div>
+          <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+            <Menu mode="inline" selectedKeys={[selected]} items={items} onClick={(e) => nav(e.key)} />
+          </div>
+        </div>
       </Sider>
-      <Layout>
-        <Header style={{ background: "#fff", display: "flex", alignItems: "center", justifyContent: "space-between", paddingInline: 24, borderBottom: "1px solid #f0f0f0" }}>
+      <Layout style={{ height: "100vh", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <Header
+          style={{
+            flex: "0 0 auto",
+            background: "#fff",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            paddingInline: 24,
+            borderBottom: "1px solid #f0f0f0",
+          }}
+        >
           <Typography.Text type="secondary">ГИС ЕЦП — размещение сведений о МСЗ(П)</Typography.Text>
           <div>
             <Tag>v{info.appVersion}</Tag>
@@ -40,7 +58,7 @@ export default function AppLayout({ info, children }: { info: AppInfo; children:
             <Tag>регион {info.regionCode ?? "—"}</Tag>
           </div>
         </Header>
-        <Content style={{ margin: 16 }}>{children}</Content>
+        <Content style={{ flex: 1, minHeight: 0, overflow: "auto", margin: 16 }}>{children}</Content>
       </Layout>
     </Layout>
   );
