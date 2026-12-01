@@ -380,13 +380,16 @@ fn authoritative_classifiers_and_import() {
     assert!(sf.iter().any(|c| c.code == "5" && c.name == "Доставлено"));
     assert_eq!(dictionaries::list_classifiers(&db, "delivery_method").unwrap().len(), 7);
     assert_eq!(dictionaries::list_classifiers(&db, "okei").unwrap().len(), 4);
+    assert_eq!(dictionaries::list_classifiers(&db, "reason_status").unwrap().len(), 67);
+    assert_eq!(dictionaries::list_classifiers(&db, "region").unwrap().len(), 89);
+    assert_eq!(dictionaries::list_classifiers(&db, "financing").unwrap().len(), 15);
 
     // Import a single-kind classifier file (Код;Наименование).
     let p = tmp.path().join("period.csv");
     std::fs::write(&p, "Код;Наименование\n01;Причина А\n02;Причина Б\n").unwrap();
-    let rep = dictionaries::import_classifiers(&db, &p, Some("reason_status")).unwrap();
+    let rep = dictionaries::import_classifiers(&db, &p, Some("tru")).unwrap();
     assert_eq!(rep.imported, 2);
-    assert_eq!(dictionaries::list_classifiers(&db, "reason_status").unwrap().len(), 2);
+    assert_eq!(dictionaries::list_classifiers(&db, "tru").unwrap().len(), 2);
 
     // Import a multi-kind file (Вид;Код;Наименование).
     let p2 = tmp.path().join("multi.csv");
@@ -400,7 +403,7 @@ fn authoritative_classifiers_and_import() {
     dictionaries::export_classifiers(&db, &out).unwrap();
     let txt = std::fs::read_to_string(&out).unwrap();
     assert!(txt.contains("kind;code;name"));
-    assert!(txt.contains("reason_status;01;Причина А"));
+    assert!(txt.contains("tru;01;Причина А"));
 }
 
 #[test]
