@@ -5,4 +5,4 @@ resolver = "2"
 [workspace.package]
 version = "1.0.14"
 edition = "2021"
-license = "Proprietary"
+license = "Apache-2.0"
